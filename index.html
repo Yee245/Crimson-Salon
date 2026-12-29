@@ -1161,9 +1161,10 @@
   #spell-edge-flash.flash-greed { animation: spellEdgeGreed 1.1s ease-out forwards; }
 
   #peek-banner {
-    position: absolute; top: calc(var(--safe-t) + clamp(28px, 4.8vh, 40px)); left: 50%; transform: translateX(-50%);
-    display: inline-flex; align-items: center; gap: 6px; font-family: var(--serif); font-size: clamp(0.76rem, 1.25vw, 0.98rem);
-    font-weight: 700; letter-spacing: 0.16em; text-shadow: var(--text-shadow); opacity: 0; pointer-events: none; transition: opacity 0.2s ease; z-index: 32;
+    position: absolute; top: 56%; left: 50%; transform: translate(-50%, -50%);
+    display: inline-flex; align-items: center; gap: 6px; font-family: var(--serif); font-size: clamp(0.84rem, 1.38vw, 1.08rem);
+    font-weight: 700; letter-spacing: 0.16em; text-shadow: 0 2px 12px rgba(0, 0, 0, 1), 0 0 16px rgba(0, 0, 0, 0.96);
+    opacity: 0; pointer-events: none; transition: opacity 0.2s ease; z-index: 34;
   }
   #peek-banner.show { opacity: 1; }
   #peek-banner.live { color: #ff4765; }
@@ -4108,7 +4109,7 @@
     if (key === 'double' && actor.doubleDmg) return '雙倍效果已生效';
     if (key === 'shield' && actor.shield) return '減傷護盾已生效';
     if (key === 'mask' && actor.scapegoat) return '替罪羊已生效';
-    if (key === 'eye' && (actor.knownNext !== null || (actor.seatIndex === net.mySeat && state.peekResult !== null))) return '已看穿當前子彈';
+    if (key === 'eye' && (typeof actor.knownNext === 'boolean' || (actor.seatIndex === net.mySeat && state.peekResult !== null))) return '已看穿當前子彈';
     if (key === 'spinner' && (6 - state.chamberIdx) <= 1) return '僅剩實彈，無法卸除';
     if (key === 'adrenaline' && actor.hp >= actor.maxHp) return '生命值已滿';
     if (key === 'reverse' && livingPlayers().length === 2 && actor.extraTurn) return '額外回合已生效';
@@ -5553,7 +5554,7 @@
     state.gameOver = snap.gameOver;
     state.hasPeekedBlank = snap.hasPeekedBlank;
     state.turnSteps = snap.turnSteps || 0;
-    state.players = snap.players;
+    state.players = snap.players.map(p => Object.assign({ knownNext: null }, p));
     const gs = document.getElementById('game-screen');
     const dramaActive = !!state.inShotDrama || (gs && gs.classList.contains('shot-drama'));
     if (state.turnIdx === net.mySeat && !state.busy && !state.gameOver) {
@@ -5614,7 +5615,7 @@
       return;
     }
     if (msg.type === 'STATE') { applyClientSnapshot(msg.snap); return; }
-    if (msg.type === 'PEEK') { state.peekResult = msg.isLive ? 'live' : 'blank'; showPeek(msg.isLive); return; }
+    if (msg.type === 'PEEK') { state.peekResult = msg.isLive ? 'live' : 'blank'; showPeek(msg.isLive); showToastLocal(msg.isLive ? '真實之眼：當前為【實彈 LIVE】' : '真實之眼：當前為【空包彈 BLANK】', SVG.eye); return; }
     if (msg.type === 'GHOST_PICK_REQ') { openGhostCursePicker(null); return; }
     if (msg.type === 'FX') {
       const p = msg.payload || {};
@@ -5638,7 +5639,7 @@
         if (typeof p.liveCount === 'number') state.syncedLiveCount = p.liveCount;
         if (typeof p.totalBullets === 'number') state.syncedTotalBullets = p.totalBullets;
         if (typeof p.direction === 'number') state.direction = p.direction;
-        AudioEngine.spin(); triggerSpinAnim();
+        AudioEngine.spin();
         updateTableDirSigil(state.direction, true);
         renderAll();
       }
