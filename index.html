@@ -1589,7 +1589,7 @@
             </div>
             <div class="codex-rule-row">
               <div class="codex-rule-title">亡靈降咒</div>
-              <div class="codex-rule-desc">實彈重置時全場最多 1 名倖存者受詛咒；受咒者易傷 +1 血、無法強制接槍，且封牌詛咒限用 1 張牌。</div>
+              <div class="codex-rule-desc">實彈重置時全場最多 1 名倖存者受詛咒：亡靈優先鎖定擊殺自己的兇手復仇（自裁則隨機），受咒者易傷 +1 血、禁用強制接槍且本輪限用 1 張牌。</div>
             </div>
           </div>
         </div>
@@ -1694,6 +1694,28 @@
       }
     } catch (_) {}
   }
+
+  let screenWakeLock = null;
+  let wakeLockWanted = false;
+  async function acquireWakeLock() {
+    wakeLockWanted = true;
+    if (!('wakeLock' in navigator) || !navigator.wakeLock || typeof navigator.wakeLock.request !== 'function') return;
+    if (screenWakeLock && !screenWakeLock.released) return;
+    try {
+      screenWakeLock = await navigator.wakeLock.request('screen');
+      screenWakeLock.addEventListener('release', () => { screenWakeLock = null; });
+    } catch (_) {}
+  }
+  function releaseWakeLock() {
+    wakeLockWanted = false;
+    if (screenWakeLock) {
+      try { screenWakeLock.release().catch(() => {}); } catch (_) {}
+      screenWakeLock = null;
+    }
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && wakeLockWanted) acquireWakeLock();
+  });
 
   let needsFullscreen = true;
   window.addEventListener('pointerdown', () => {
@@ -2462,7 +2484,10 @@
     state.modeCount = count; state.selectedMaxHp = maxHp; state.selectedRoster = chosen;
     state.gameOver = false; state.humanGhostNotified = false;
     state.busy = true; state.lockedTarget = null; state.overflowMode = false;
-    state.direction = 1; state.pot = 2; state.turnIdx = 0;
+    state.direction = 1; state.pot = 2;
+    state.turnIdx = Math.floor(Math.random() * count);
+    state.lastHitSeat = null;
+    acquireWakeLock();
 
     if (p2pMeta && net.mode === 'host') {
       net.mySeat = 0;
@@ -2471,7 +2496,7 @@
         seatIndex: idx, isHuman: p2pMeta.humanFlags[idx], charId: cid, nick: p2pMeta.nicks[idx] || '',
         hp: maxHp, maxHp, chips: 2,
         items: cid === 'nova' ? [makeItem('eye')] : [],
-        hurt: false, dead: false, himariUsed: false,
+        hurt: false, dead: false, killedBy: null, himariUsed: false,
         doubleDmg: false, shield: false, scapegoat: false, cuffed: false, cursed: false, curseCardsUsed: 0, forcedSelf: false,
         knownNext: null
       }));
@@ -2482,7 +2507,7 @@
         seatIndex: idx, isHuman: idx === 0, charId: cid, nick: '',
         hp: maxHp, maxHp, chips: 2,
         items: cid === 'nova' ? [makeItem('eye')] : [],
-        hurt: false, dead: false, himariUsed: false,
+        hurt: false, dead: false, killedBy: null, himariUsed: false,
         doubleDmg: false, shield: false, scapegoat: false, cuffed: false, cursed: false, curseCardsUsed: 0, forcedSelf: false,
         knownNext: null
       }));
@@ -2513,10 +2538,19 @@
 
     dealRoundCards(() => {
       triggerVivianPrevision();
-      state.busy = false;
-      checkOverflowState();
-      renderAll();
-      syncStateToClients();
+      const starter = state.players[state.turnIdx];
+      if (starter) showToast(`首輪先手 · ${playerDisplayName(starter)}`);
+      if (starter && starter.isHuman) {
+        state.busy = false;
+        checkOverflowState();
+        renderAll();
+        syncStateToClients();
+      } else {
+        state.busy = true;
+        renderAll();
+        syncStateToClients();
+        later(() => runAiTurn(), 650);
+      }
     });
   }
 
@@ -3364,6 +3398,7 @@
       showToast(`${ROSTER[victim.charId].name} 聖潔減傷 · 傷害鎖定 1 HP`, SVG.shield);
     }
     victim.hp = Math.max(0, victim.hp - finalDmg); victim.hurt = true;
+    state.lastHitSeat = victim.seatIndex;
     triggerBloodImpact(victim.seatIndex);
 
     // Lilith passive: +2 blood chips on every damage taken while surviving
@@ -3374,6 +3409,7 @@
 
     if (victim.hp <= 0) {
       victim.dead = true;
+      victim.killedBy = (shooterIdx !== null && shooterIdx !== victim.seatIndex) ? shooterIdx : null;
       if (!victim.isHuman) showSpeech(victim.seatIndex, randChoice(ROSTER[victim.charId].lines.dead));
       // Camilla passive: heal +2 HP when eliminating an opponent with her shot
       if (shooterIdx !== null && shooterIdx !== victim.seatIndex) {
@@ -3431,55 +3467,28 @@
     const alive = livingPlayers();
     if (alive.length < 2) { if (onComplete) onComplete(); return; }
 
-    // Balance rule: regardless of how many players are dead, at most 1 survivor is cursed per round reset
-    const deadHumans = state.players.filter(p => p.dead && p.isHuman && (p.seatIndex === net.mySeat || (net.mode === 'host' && net.seatPeers[p.seatIndex])));
-    const deadAis = state.players.filter(p => p.dead && !p.isHuman);
-    if (deadHumans.length === 0 && deadAis.length === 0) {
-      if (onComplete) onComplete();
-      return;
-    }
+    // 100% Symmetric Karma Rule: elect 1 dead ghost (human or AI equally), curse their living killer (or random survivor if self-killed / killer dead)
+    const deadAll = state.players.filter(p => p.dead);
+    if (deadAll.length === 0) { if (onComplete) onComplete(); return; }
 
-    if (deadHumans.length > 0) {
-      const ghost = randChoice(deadHumans);
-      if (ghost.seatIndex === net.mySeat) {
-        openGhostCursePicker(() => { if (onComplete) onComplete(); });
-      } else {
-        net.pendingGhostResolve = {
-          seatIdx: ghost.seatIndex,
-          resolve: (targetIdx) => {
-            net.pendingGhostResolve = null;
-            const curAlive = livingPlayers();
-            const target = state.players[targetIdx] && !state.players[targetIdx].dead ? state.players[targetIdx] : randChoice(curAlive);
-            if (target) {
-              clearAllCurses();
-              target.cursed = true; target.curseCardsUsed = 0;
-              triggerCurseEffect(target.seatIndex);
-              showToast(`${playerDisplayName(ghost)} 怨靈降咒 ➔ ${playerDisplayName(target)}（本輪限用 1 牌）`, SVG.skull);
-              renderAll(); syncStateToClients();
-            }
-            later(() => { if (onComplete) onComplete(); }, 850);
-          }
-        };
-        sendToPeer(net.seatPeers[ghost.seatIndex], { type: 'GHOST_PICK_REQ' });
-      }
-      return;
-    }
-
-    // Only AI ghosts present: collectively elect 1 ghost to curse 1 random survivor
     later(() => {
       if (state.gameOver || checkVictory()) return;
       const curAlive = livingPlayers();
-      const ghost = randChoice(deadAis);
-      const target = randChoice(curAlive);
+      if (curAlive.length < 2) { if (onComplete) onComplete(); return; }
+      const ghost = randChoice(deadAll);
+      const killer = (ghost.killedBy !== null && ghost.killedBy !== undefined) ? state.players[ghost.killedBy] : null;
+      const isRevenge = !!(killer && !killer.dead);
+      const target = isRevenge ? killer : randChoice(curAlive);
       if (ghost && target) {
         clearAllCurses();
         target.cursed = true; target.curseCardsUsed = 0;
         triggerCurseEffect(target.seatIndex);
-        showSpeech(ghost.seatIndex, randChoice(ROSTER[ghost.charId].lines.ghostCurse));
-        showToast(`${playerDisplayName(ghost)} 怨靈降咒 ➔ ${playerDisplayName(target)}（本輪限用 1 牌）`, SVG.skull);
+        if (!ghost.isHuman) showSpeech(ghost.seatIndex, randChoice(ROSTER[ghost.charId].lines.ghostCurse));
+        const label = isRevenge ? '怨靈復仇' : '怨靈降咒';
+        showToast(`${playerDisplayName(ghost)} ${label} ➔ ${playerDisplayName(target)}（本輪限用 1 牌）`, SVG.skull);
         renderAll(); syncStateToClients();
       }
-      later(() => { if (onComplete) onComplete(); }, 1050);
+      later(() => { if (onComplete) onComplete(); }, 1000);
     }, 380);
   }
 
@@ -3487,12 +3496,18 @@
     if (checkVictory()) return;
     if (myPlayer() && myPlayer().dead && !state.humanGhostNotified && livingPlayers().length >= 2) {
       state.humanGhostNotified = true;
-      showToastLocal('你已化作怨靈 · 觀戰並在每輪重置時降下死亡詛咒', SVG.skull);
+      showToastLocal('你已化作怨靈 · 每輪重置將優先向擊殺你的兇手降咒復仇', SVG.skull);
+    }
+    const hitIdx = state.lastHitSeat;
+    state.lastHitSeat = null;
+    let compensatedStarter = null;
+    if (hitIdx !== null && state.players[hitIdx]) {
+      compensatedStarter = !state.players[hitIdx].dead ? hitIdx : nextLivingIndex(hitIdx);
     }
     AudioEngine.spin(); emitFx('SFX', { name: 'spin' });
     dealRoundCards(() => {
       triggerVivianPrevision();
-      runGhostCurses(() => advanceTurn());
+      runGhostCurses(() => advanceTurn(compensatedStarter));
     });
   }
 
@@ -4052,25 +4067,22 @@
     rosterRow.innerHTML = '';
     ROSTER_ORDER.forEach(cid => {
       const info = ROSTER[cid];
-      const ownerIdx = net.lobbySlots.findIndex(s => s.type !== 'closed' && s.charId === cid);
-      const owner = ownerIdx !== -1 ? net.lobbySlots[ownerIdx] : null;
-      const isMine = mySlot && mySlot.charId === cid;
-      const isTakenByOtherHuman = owner && owner.type === 'human' && !isMine;
+      const isMine = !!(mySlot && mySlot.charId === cid);
+      const otherHumanIdx = net.lobbySlots.findIndex(s => s.type === 'human' && s !== mySlot && s.charId === cid);
+      const aiHolder = net.lobbySlots.find(s => s.type === 'ai' && s.charId === cid);
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'cs-card' + (isMine ? ' picked-you' : '') + (isTakenByOtherHuman ? ' locked-taken' : (owner && !isMine ? ' picked-ai' : ''));
+      btn.className = 'cs-card' + (isMine ? ' picked-you' : (otherHumanIdx !== -1 || aiHolder ? ' picked-ai' : ''));
       const badge = isMine ? '<span class="cs-slot-badge you">YOU</span>'
-        : (isTakenByOtherHuman ? `<span class="cs-slot-badge ai">P${ownerIdx + 1}</span>`
-        : (owner ? '<span class="cs-slot-badge ai">AI</span>' : ''));
+        : (otherHumanIdx !== -1 ? `<span class="cs-slot-badge ai">P${otherHumanIdx + 1}</span>`
+        : (aiHolder ? '<span class="cs-slot-badge ai">AI</span>' : ''));
       btn.innerHTML = `${badge}<img src="${ASSETS[cid].normal}" alt="${info.name}"><div class="cs-card-grad"><span class="cs-card-name">${info.name}</span><span class="cs-card-skill">${info.passiveName}</span></div>`;
       btn.addEventListener('pointerenter', () => updateP2pSpotlight(cid));
       bindInstantBtn(btn, () => {
         updateP2pSpotlight(cid);
-        if (isTakenByOtherHuman) { showToastLocal('該角色已被其他玩家選走'); return; }
         if (isHost) {
-          // If an AI held this char, swap AI to another free char
-          if (owner && owner.type === 'ai') owner.charId = mySlot.charId;
           mySlot.charId = cid;
+          if (aiHolder) aiHolder.charId = pickFirstFreeChar(net.lobbySlots);
           renderP2pRoom();
           broadcastLobbyState();
         } else {
@@ -4101,11 +4113,9 @@
     if (msg.type === 'PICK_CHAR') {
       const slot = net.lobbySlots.find(s => s.type === 'human' && s.peerId === peerId);
       if (!slot || !ROSTER[msg.charId]) return;
-      const otherHuman = net.lobbySlots.find(s => s.type === 'human' && s.peerId !== peerId && s.charId === msg.charId);
-      if (otherHuman) return;
       const aiHolder = net.lobbySlots.find(s => s.type === 'ai' && s.charId === msg.charId);
-      if (aiHolder) aiHolder.charId = slot.charId;
       slot.charId = msg.charId;
+      if (aiHolder) aiHolder.charId = pickFirstFreeChar(net.lobbySlots);
       renderP2pRoom();
       broadcastLobbyState();
       return;
@@ -4251,6 +4261,7 @@
       return;
     }
     if (msg.type === 'LOBBY_STATE') {
+      acquireWakeLock();
       net.roomCode = msg.roomCode; net.lobbyMaxHp = msg.maxHp; net.lobbySlots = msg.slots;
       showP2pView('room');
       renderP2pRoom();
@@ -4314,6 +4325,7 @@
       { type: 'ai', peerId: null, charId: 'vivian', isHost: false, nick: '' },
       { type: 'ai', peerId: null, charId: 'chloe', isHost: false, nick: '' }
     ];
+    acquireWakeLock();
     showP2pView('room');
     renderP2pRoom();
     document.getElementById('p2p-room-status').textContent = '建立連線中…';
@@ -4547,6 +4559,7 @@
   bindInstantBtn(codexTabCards, () => switchCodexTab('cards'), { sound: 'lock' });
 
   function returnToTitle() {
+    releaseWakeLock();
     AudioEngine.setHeartbeat(false);
     clearTimers(); hideConfirmMenu(); closeGreedPicker(); closeGhostPicker(); closeExitModal(); closeCodexModal(); clearTargetLocks(); dragLayer.innerHTML = '';
     teardownP2p();
