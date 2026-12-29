@@ -461,9 +461,9 @@
     gap: clamp(4px, 0.6vw, 7px);
     perspective: 520px;
   }
-  .opp-cards-row.pos-12 { left: 50%; top: 53%; transform: translateX(-50%); }
-  .opp-cards-row.pos-10 { left: clamp(24px, 9vw, 130px); top: 57%; }
-  .opp-cards-row.pos-2  { right: clamp(24px, 9vw, 130px); top: 57%; }
+  .opp-cards-row.pos-12 { left: 50%; top: 47%; transform: translateX(-50%); }
+  .opp-cards-row.pos-10 { left: clamp(14px, 4.5vw, 72px); top: 51%; }
+  .opp-cards-row.pos-2  { right: clamp(14px, 4.5vw, 72px); top: 51%; }
 
   .mini-card {
     position: relative;
@@ -1170,7 +1170,7 @@
   #peek-banner.blank { color: #d6e4f0; }
 
   #event-toast {
-    position: absolute; top: 53%; left: 50%; transform: translate(-50%, -50%);
+    position: absolute; top: 42%; left: 50%; transform: translate(-50%, -50%);
     z-index: 31; display: inline-flex; align-items: center; gap: 6px; font-family: var(--serif);
     font-size: clamp(0.76rem, 1.22vw, 0.98rem); font-weight: 600; letter-spacing: 0.12em; color: #fff4e4;
     text-shadow: 0 2px 10px rgba(0, 0, 0, 1), 0 0 18px rgba(0, 0, 0, 0.96);
@@ -2743,7 +2743,9 @@
     if (seatIdx === net.mySeat) return;
     const seat = document.getElementById(`seat-${seatIdx}`);
     const meta = document.getElementById(`meta-${seatIdx}`);
+    const oppRow = document.getElementById(`opp-cards-${seatIdx}`);
     if (meta) meta.classList.add('dead');
+    if (oppRow) oppRow.innerHTML = '';
     const pt = seatCardTargetPoint(seatIdx);
     if (pt) spawnEmberBurstStage(pt.x, pt.y, 12);
     if (!seat) return;
@@ -2761,6 +2763,7 @@
   function startShotDramaLocal(targetSeatIdx) {
     const gs = document.getElementById('game-screen');
     if (!gs) return;
+    state.inShotDrama = true;
     gs.classList.remove('shot-drama', 'heavy-shake', 'blank-relief');
     const aim = aimGunAtTemple(targetSeatIdx, 'drama');
     const { w, h } = stageSize();
@@ -2789,6 +2792,7 @@
       document.getElementById('self-edge-glow').classList.remove('active');
     }
     if (gs) gs.classList.remove('shot-drama');
+    later(() => { state.inShotDrama = false; }, outcome === 'live' ? 460 : 300);
     if (outcome === 'live') {
       if (st) {
         st.classList.add('invert-flash');
@@ -3041,6 +3045,8 @@
   }
 
   function buildStateSnap() {
+    const remBullets = Math.max(1, 6 - state.chamberIdx);
+    const remLive = Array.isArray(state.chambers) ? state.chambers.slice(state.chamberIdx).filter(Boolean).length : 1;
     return {
       modeCount: state.modeCount,
       selectedMaxHp: state.selectedMaxHp,
@@ -3048,6 +3054,8 @@
       turnSteps: state.turnSteps || 0,
       direction: state.direction,
       chamberIdx: state.chamberIdx,
+      liveCount: remLive,
+      totalBullets: remBullets,
       pot: state.pot,
       busy: state.busy,
       gameOver: state.gameOver,
@@ -3178,6 +3186,9 @@
     for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; }
     state.chambers = arr; state.chamberIdx = 0; state.peekResult = null; state.hasPeekedBlank = false; hidePeek();
     if (Array.isArray(state.players)) state.players.forEach(p => { p.knownNext = null; });
+    if (net.mode === 'host') {
+      emitFx('NEW_ROUND', { liveCount: 1, totalBullets: 6, direction: state.direction });
+    }
   }
 
   function ejectBlankChamber() {
@@ -3610,8 +3621,12 @@
     AudioEngine.setHeartbeat(lowHp);
     updateTableDirSigil(state.direction);
     document.getElementById('pot-icon').innerHTML = SVG.chip;
-    const rem = Math.max(1, 6 - state.chamberIdx);
-    const liveCount = Array.isArray(state.chambers) ? state.chambers.slice(state.chamberIdx).filter(Boolean).length : 1;
+    const rem = (net.mode === 'client' && typeof state.syncedTotalBullets === 'number')
+      ? Math.max(1, state.syncedTotalBullets)
+      : Math.max(1, 6 - state.chamberIdx);
+    const liveCount = (net.mode === 'client' && typeof state.syncedLiveCount === 'number')
+      ? state.syncedLiveCount
+      : (Array.isArray(state.chambers) && state.chambers.length > 0 ? state.chambers.slice(state.chamberIdx).filter(Boolean).length : 1);
     const pctEl = document.getElementById('table-prob-pct');
     if (pctEl) {
       const exactPct = (liveCount / rem) * 100;
@@ -3766,12 +3781,12 @@
     const gh = actor.offsetHeight || 104;
     actor.classList.remove('aim-temple', 'aim-self');
     if (targetIdx === net.mySeat) {
-      const sc = mode === 'drama' ? 1.42 : 1.32;
+      const sc = mode === 'drama' ? 1.44 : 1.32;
       const gx = w * 0.5;
-      const gy = h * 0.80;
+      const gy = h * 0.78;
       actor.classList.add('aim-self');
       setGunStagePos(gx, gy);
-      gunPose = { flip: 1, angle: 102, scale: sc };
+      gunPose = { flip: 1, angle: 96, scale: sc };
       applyGunPose();
       return { gunX: gx, gunY: gy, templeX: w * 0.5, templeY: h * 0.82, gw, gh, side: 0 };
     }
@@ -4072,6 +4087,7 @@
     } else {
       showToast(`${playerDisplayName(actor)} 奪走 ${playerDisplayName(victim)} 的「${ITEMS[stolen.key].name}」`, SVG.greed);
     }
+    emitFx('CARD_PLAY', { actorSeatIdx: actorIdx, key: 'greed', targetSeatIdx: victimIdx });
     emitFx('SPELL_EDGE', { targetSeatIdx: victimIdx, kind: 'greed', text: `${playerDisplayName(actor)} 對你使用了【貪婪之手】，奪走「${ITEMS[stolen.key].name}」` });
     renderAll(); syncStateToClients();
     emitFx('STEAL', { fromSeatIdx: victimIdx, toSeatIdx: actorIdx, key: stolen.key });
@@ -4379,6 +4395,7 @@
         later(() => {
           gRef.remove();
           state.players[targetIdx].cuffed = true;
+          emitFx('CARD_PLAY', { actorSeatIdx: net.mySeat, key: 'cuffs', targetSeatIdx: targetIdx });
           emitFx('SFX', { name: 'cardUse' });
           showToast(`蕾絲手銬 · 封印 ${ROSTER[state.players[targetIdx].charId].name} 下一回合`, SVG.cuffs);
           showSpeech(targetIdx, '唔……手被鎖住了……！');
@@ -4754,6 +4771,7 @@
       document.getElementById('game-screen').classList.remove('overflow-mode'); document.getElementById('overflow-banner').classList.remove('show'); document.getElementById('table-cast-circle').classList.remove('show', 'hot', 'shred');
     }
     renderAll(); syncStateToClients();
+    emitFx('TURN_CHANGE', { turnIdx: state.turnIdx });
     if (!state.players[state.turnIdx].isHuman) {
       state.busy = true; renderAll(); syncStateToClients();
       later(runAiTurn, 820);
@@ -4904,6 +4922,7 @@
     actor.items.splice(itemSlotIdx, 1);
     state.turnSteps = (state.turnSteps || 0) + 1;
     if (actor.cursed) actor.curseCardsUsed = (actor.curseCardsUsed || 0) + 1;
+    emitFx('CARD_PLAY', { actorSeatIdx: actorIdx, key });
     if (key === 'adrenaline' || key === 'shield') { AudioEngine.healWine(); emitFx('SFX', { name: 'healWine' }); }
     else if (key !== 'spinner') { if (!alreadyPlayedUse) AudioEngine.cardUse(); emitFx('SFX', { name: 'cardUse' }); }
     if (key === 'double') {
@@ -4936,6 +4955,7 @@
       if (!actor.isHuman) showSpeech(actorIdx, randChoice(ROSTER[actor.charId].lines.item));
     } else if (key === 'reverse') {
       state.direction *= -1;
+      emitFx('DIRECTION', { direction: state.direction });
       if (livingPlayers().length === 2) {
         actor.extraTurn = true;
         showToast(`${ROSTER[actor.charId].name} 逆轉時針 · 二人對決獲得額外回合！`, SVG.reverse);
@@ -5013,6 +5033,7 @@
           } else {
             showToast(`${ROSTER[ai.charId].name} 對 ${ROSTER[target.charId].name} 使用了【蕾絲手銬】`, SVG.cuffs);
           }
+          emitFx('CARD_PLAY', { actorSeatIdx: ai.seatIndex, key: 'cuffs', targetSeatIdx: target.seatIndex });
           emitFx('SPELL_EDGE', { targetSeatIdx: target.seatIndex, kind: 'cuffs', text: `${ROSTER[ai.charId].name} 對你使用了【蕾絲手銬】，下回合將被跳過` });
           showSpeech(ai.seatIndex, randChoice(ROSTER[ai.charId].lines.item));
           renderAll();
@@ -5472,6 +5493,7 @@
       state.turnSteps = (state.turnSteps || 0) + 1;
       if (actor.cursed) actor.curseCardsUsed = (actor.curseCardsUsed || 0) + 1;
       t.cuffed = true;
+      emitFx('CARD_PLAY', { actorSeatIdx: seatIdx, key: 'cuffs', targetSeatIdx: msg.targetIdx });
       AudioEngine.cardUse(); emitFx('SFX', { name: 'cardUse' });
       if (msg.targetIdx === net.mySeat) {
         triggerSpellEdgeLocal('cuffs');
@@ -5524,19 +5546,25 @@
     state.turnIdx = snap.turnIdx;
     state.direction = snap.direction;
     state.chamberIdx = snap.chamberIdx;
+    if (typeof snap.liveCount === 'number') state.syncedLiveCount = snap.liveCount;
+    if (typeof snap.totalBullets === 'number') state.syncedTotalBullets = snap.totalBullets;
     state.pot = snap.pot;
     state.busy = snap.busy;
     state.gameOver = snap.gameOver;
     state.hasPeekedBlank = snap.hasPeekedBlank;
     state.turnSteps = snap.turnSteps || 0;
     state.players = snap.players;
+    const gs = document.getElementById('game-screen');
+    const dramaActive = !!state.inShotDrama || (gs && gs.classList.contains('shot-drama'));
     if (state.turnIdx === net.mySeat && !state.busy && !state.gameOver) {
-      if (state.lockedTarget === null && !gunDrag.active) pointGunFlat();
+      if (!dramaActive && state.lockedTarget === null && !gunDrag.active) { resetGunToCenter(); pointGunFlat(); }
       checkOverflowState();
     } else {
       state.overflowMode = false;
-      document.getElementById('game-screen').classList.remove('overflow-mode'); document.getElementById('overflow-banner').classList.remove('show'); document.getElementById('table-cast-circle').classList.remove('show', 'hot', 'shred');
-      if (state.lockedTarget === null && !gunDrag.active) pointGunAt(state.turnIdx);
+      if (gs) gs.classList.remove('overflow-mode');
+      document.getElementById('overflow-banner').classList.remove('show');
+      document.getElementById('table-cast-circle').classList.remove('show', 'hot', 'shred');
+      if (!dramaActive && state.lockedTarget === null && !gunDrag.active) { resetGunToCenter(); pointGunAt(state.turnIdx); }
     }
     renderAll();
   }
@@ -5573,10 +5601,16 @@
       document.getElementById('result-overlay').classList.remove('show');
       document.getElementById('game-screen').classList.add('active');
       state.players = msg.snap.players;
+      state.inShotDrama = false;
+      lastTableDir = null;
       buildOpponentSeats();
       applyClientSnapshot(msg.snap);
       resetGunToCenter();
       if (state.turnIdx === net.mySeat) pointGunFlat(); else pointGunAt(state.turnIdx);
+      requestAnimationFrame(() => {
+        resetGunToCenter();
+        updateTableDirSigil(state.direction, true);
+      });
       return;
     }
     if (msg.type === 'STATE') { applyClientSnapshot(msg.snap); return; }
@@ -5600,6 +5634,33 @@
       else if (msg.event === 'SHOT_RESULT') endShotDramaLocal(p.outcome);
       else if (msg.event === 'SILENT_ELIM') triggerSilentEliminationLocal(p.seatIdx);
       else if (msg.event === 'CHIP_FOUNTAIN') spawnChipFountainLocal(p.fromSeatIdx, p.toSeatIdx, p.count || 10);
+      else if (msg.event === 'NEW_ROUND') {
+        if (typeof p.liveCount === 'number') state.syncedLiveCount = p.liveCount;
+        if (typeof p.totalBullets === 'number') state.syncedTotalBullets = p.totalBullets;
+        if (typeof p.direction === 'number') state.direction = p.direction;
+        AudioEngine.spin(); triggerSpinAnim();
+        updateTableDirSigil(state.direction, true);
+        renderAll();
+      }
+      else if (msg.event === 'DIRECTION') {
+        if (typeof p.direction === 'number') state.direction = p.direction;
+        updateTableDirSigil(state.direction, true);
+      }
+      else if (msg.event === 'TURN_CHANGE') {
+        state.inShotDrama = false;
+        if (typeof p.turnIdx === 'number') state.turnIdx = p.turnIdx;
+        resetGunToCenter();
+        if (state.turnIdx === net.mySeat) pointGunFlat(); else pointGunAt(state.turnIdx);
+        renderAll();
+      }
+      else if (msg.event === 'CARD_PLAY') {
+        if (p.actorSeatIdx !== net.mySeat && ITEMS[p.key]) {
+          const { w, h } = stageSize();
+          const fromPt = seatCardTargetPoint(p.actorSeatIdx);
+          const centerPt = { x: w * 0.5, y: h * 0.68 };
+          animateCardFromToBurn(fromPt, p.key, centerPt, null);
+        }
+      }
       else if (msg.event === 'RESULT') later(() => showResultOverlayForWinner(p.winnerSeatIdx), 880);
     }
   }
