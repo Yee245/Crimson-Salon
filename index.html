@@ -141,8 +141,7 @@
     cursor: pointer;
     outline: none;
     transition: transform 0.08s ease, background 0.1s ease, border-color 0.1s ease, color 0.1s ease, box-shadow 0.1s ease;
-    backdrop-filter: blur(5px);
-    -webkit-backdrop-filter: blur(5px);
+    will-change: transform;
   }
   .cs-btn:disabled { opacity: 0.28; cursor: not-allowed; pointer-events: none; }
 
@@ -282,11 +281,13 @@
   .tc-slot img.tc-sil {
     height: 100%; right: clamp(5%, 12vw, 18%); bottom: -6%;
     opacity: 0.44; z-index: 1;
-    filter: brightness(0.16) sepia(1) hue-rotate(-52deg) saturate(5.2) blur(1.5px) drop-shadow(0 0 26px rgba(180, 12, 38, 0.5));
+    filter: brightness(0.18) sepia(1) hue-rotate(-52deg) saturate(4.5);
+    will-change: transform, opacity;
   }
   .tc-slot img.tc-fg {
     z-index: 2;
-    filter: drop-shadow(0 0 28px rgba(200, 16, 46, 0.38)) drop-shadow(0 12px 26px rgba(0, 0, 0, 0.9));
+    filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.85));
+    will-change: transform, opacity;
   }
   .tc-slot.dir-ltr .tc-fg  { animation: gtaCharLTR 6.9s linear forwards; }
   .tc-slot.dir-rtl .tc-fg  { animation: gtaCharRTL 6.9s linear forwards; }
@@ -356,24 +357,43 @@
   .seat.active-turn.pos-10 { transform: scale(1.06); z-index: 12; filter: brightness(1.02); }
   .seat.active-turn.pos-2  { transform: scale(1.06); z-index: 12; filter: brightness(1.02); }
   .seat.active-turn .portrait-wrap img {
-    filter: drop-shadow(0 0 16px rgba(214, 178, 94, 0.62)) drop-shadow(0 0 6px rgba(245, 208, 118, 0.35));
+    filter: drop-shadow(0 0 12px rgba(214, 178, 94, 0.65));
   }
   .seat.target-locked { filter: brightness(1.06) !important; z-index: 14 !important; }
   .seat.greed-hover { filter: brightness(1.05) !important; z-index: 14 !important; }
-  .seat.dead { filter: grayscale(0.95) brightness(0.4) contrast(1.15); }
+  @keyframes deathTremor {
+    0%   { transform: translate3d(0, 0, 0); }
+    20%  { transform: translate3d(-4px, 2px, 0); }
+    40%  { transform: translate3d(4px, -2px, 0); }
+    60%  { transform: translate3d(-3px, -1px, 0); }
+    80%  { transform: translate3d(3px, 2px, 0); }
+    100% { transform: translate3d(0, 0, 0); }
+  }
+  .seat.dead { pointer-events: none; }
+  .seat.dying-tremor .portrait-wrap img {
+    animation: deathTremor 0.25s linear 1;
+    filter: brightness(1.08) contrast(1.18) saturate(1.15) !important;
+    transform: none !important;
+    opacity: 1 !important;
+  }
+  .seat-meta.dead {
+    opacity: 0 !important;
+    pointer-events: none;
+    transition: opacity 0.42s ease;
+  }
 
   /* Gun targeting: Crimson silhouette outline */
   .seat.target-locked .portrait-wrap img {
-    filter: drop-shadow(0 0 2px #ff1e42) drop-shadow(0 0 2px #ff1e42) drop-shadow(0 0 14px rgba(255, 30, 66, 0.92)) !important;
+    filter: drop-shadow(0 0 12px rgba(255, 30, 66, 0.92)) !important;
     transform: scale(1.05);
   }
 
   /* Greed's Hand targeting: Gold silhouette outline */
   .seat.greed-target .portrait-wrap img {
-    filter: drop-shadow(0 0 2px #f5d076) drop-shadow(0 0 2px #f5d076) drop-shadow(0 0 14px rgba(245, 208, 118, 0.82)) !important;
+    filter: drop-shadow(0 0 10px rgba(245, 208, 118, 0.82)) !important;
   }
   .seat.greed-hover .portrait-wrap img {
-    filter: drop-shadow(0 0 3px #ffe8a3) drop-shadow(0 0 3px #f5d076) drop-shadow(0 0 22px rgba(245, 208, 118, 1)) !important;
+    filter: drop-shadow(0 0 16px rgba(245, 208, 118, 0.98)) !important;
     transform: scale(1.06);
   }
 
@@ -418,7 +438,7 @@
     text-shadow: 0 0 10px rgba(178, 36, 255, 0.9), 0 0 4px rgba(255, 24, 64, 0.85);
   }
   .seat.is-cursed .portrait-wrap img {
-    filter: drop-shadow(0 0 8px rgba(155, 32, 230, 0.72)) drop-shadow(0 0 18px rgba(180, 12, 48, 0.55));
+    filter: drop-shadow(0 0 12px rgba(165, 26, 210, 0.76));
   }
   .tarot-card.cursed-sealed, .mini-card.cursed-sealed {
     filter: saturate(0.42) brightness(0.66) hue-rotate(-14deg);
@@ -479,13 +499,7 @@
     text-shadow: 0 1px 3px #000; white-space: nowrap;
   }
 
-  .dead-stamp {
-    position: absolute; top: 38%; left: 50%; transform: translate(-50%, -50%) rotate(-12deg);
-    padding: 2px 12px; border: 1.5px solid var(--crimson-bright); color: var(--crimson-bright);
-    font-family: var(--serif); font-size: clamp(0.8rem, 1.3vw, 1.08rem); font-weight: 700; letter-spacing: 0.24em;
-    text-shadow: var(--text-shadow); display: none; z-index: 22;
-  }
-  .seat.dead .dead-stamp { display: block; }
+  /* Elimination is pure silent visual descent (no stamps/text) */
 
   .speech {
     position: absolute; top: 12%; left: 50%; transform: translateX(-50%) translateY(4px);
@@ -710,10 +724,10 @@
   /* 1 HP Berserk Awakening Crimson Flame Aura */
   @keyframes berserkAura {
     0%, 100% {
-      filter: drop-shadow(0 0 3px #ff1e42) drop-shadow(0 0 14px rgba(255, 24, 62, 0.78)) drop-shadow(0 -6px 18px rgba(255, 76, 24, 0.45));
+      filter: drop-shadow(0 0 10px rgba(255, 24, 62, 0.78));
     }
     50% {
-      filter: drop-shadow(0 0 5px #ff4d6d) drop-shadow(0 0 24px rgba(255, 18, 56, 1)) drop-shadow(0 -10px 26px rgba(255, 108, 36, 0.72));
+      filter: drop-shadow(0 0 18px rgba(255, 36, 66, 0.98));
     }
   }
   .seat.is-berserk:not(.dead) .portrait-wrap img {
@@ -784,11 +798,12 @@
 
   /* ================= PHYSICAL REVOLVER ================= */
   #gun-actor {
-    position: absolute; left: 50%; top: 69%;
+    position: absolute; left: 0; top: 0;
     width: clamp(122px, 16.5vw, 212px); height: clamp(76px, 11.5vh, 128px);
-    transform: translate(-50%, -50%); z-index: 24; cursor: grab; touch-action: none;
+    transform: translate3d(0px, 0px, 0) translate(-50%, -50%); z-index: 24; cursor: grab; touch-action: none;
     display: flex; align-items: center; justify-content: center;
-    transition: left 0.34s cubic-bezier(0.22, 1, 0.36, 1), top 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
+    will-change: transform, opacity;
+    transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
   }
   #gun-actor.dragging { cursor: grabbing; transition: none; z-index: 44; }
   #gun-actor.locked { cursor: default; z-index: 38; }
@@ -961,6 +976,37 @@
   .cfm-btn.danger { border-color: rgba(255, 50, 82, 0.72); background: rgba(78, 6, 18, 0.86); }
 
   /* ================= PLAYER TAROT CARDS ON VELVET (NO EMPTY BOXES) ================= */
+  #turn-step-counter {
+    position: absolute;
+    left: max(18px, 4.5vw, env(safe-area-inset-left));
+    bottom: calc(max(12px, 4vh, env(safe-area-inset-bottom)) + clamp(76px, 13.8vh, 112px));
+    z-index: 26;
+    display: inline-flex;
+    align-items: baseline;
+    gap: 5px;
+    font-family: var(--serif);
+    font-size: clamp(0.76rem, 1.15vw, 0.96rem);
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    color: rgba(214, 178, 94, 0.92);
+    text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95), 0 0 8px rgba(214, 178, 94, 0.25);
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-select: none;
+    opacity: 0;
+    transition: opacity 0.18s ease, color 0.18s ease, text-shadow 0.18s ease;
+  }
+  #turn-step-counter.show { opacity: 1; }
+  #turn-step-counter.capped {
+    color: #ff3355;
+    text-shadow: 0 2px 6px rgba(0, 0, 0, 0.98), 0 0 12px rgba(255, 34, 68, 0.65);
+  }
+  #turn-step-counter .step-lbl {
+    font-size: 0.78em;
+    opacity: 0.78;
+    letter-spacing: 0.12em;
+  }
+
   #table-cards-dock {
     position: absolute;
     left: max(18px, 4.5vw, env(safe-area-inset-left));
@@ -1053,8 +1099,10 @@
   }
 
   .flying-card.is-dragged {
+    left: 0; top: 0;
+    will-change: transform;
     transition: none;
-    box-shadow: 0 24px 40px rgba(0, 0, 0, 0.95), 0 0 26px rgba(255, 110, 40, 0.85);
+    box-shadow: 0 18px 32px rgba(0, 0, 0, 0.92), 0 0 18px rgba(255, 110, 40, 0.78);
     border-color: #ffae66;
   }
 
@@ -1141,6 +1189,8 @@
   }
   #btn-blood-draw .svg-ico { width: 0.95em; height: 0.95em; }
   #btn-blood-draw:disabled { opacity: 0.28; cursor: default; pointer-events: none; }
+  .tarot-card.step-locked { opacity: 0.36 !important; filter: grayscale(0.55) brightness(0.75); cursor: not-allowed !important; }
+  .greed-pick-card.greed-disabled { opacity: 0.32 !important; filter: grayscale(0.88) brightness(0.68); cursor: not-allowed !important; pointer-events: none !important; }
   #btn-blood-draw.pressed:not(:disabled) {
     transform: scale(0.94) !important; color: var(--gold-bright) !important;
     border-bottom-color: var(--gold-bright) !important;
@@ -1342,7 +1392,13 @@
     border-color: rgba(176, 86, 255, 0.55);
   }
   .seat.dead .portrait-wrap img {
-    filter: grayscale(0.78) sepia(0.42) hue-rotate(-36deg) brightness(0.62) contrast(1.18) drop-shadow(0 0 12px rgba(150, 12, 34, 0.45));
+    filter: grayscale(1) contrast(1.45) brightness(0.4);
+    transition: filter 0.14s ease-out, transform 0.95s cubic-bezier(0.22, 0.72, 0.28, 1), opacity 0.95s ease-in;
+  }
+  .seat.dead.sunk .portrait-wrap img {
+    transform: translateY(26px) scale(0.93);
+    filter: grayscale(1) contrast(1.45) brightness(0.2);
+    opacity: 0.2;
   }
 
   /* ================= P2P ONLINE SALON LOBBY (V10) ================= */
@@ -1834,7 +1890,6 @@
     <div id="peek-banner"></div>
     <div id="event-toast"></div>
     <div id="overflow-banner"></div>
-    <div id="exec-stamp" aria-hidden="true"></div>
 
     <div id="opponents-layer"></div>
     <div id="opponent-labels-layer"></div>
@@ -1869,6 +1924,7 @@
       <button id="btn-tutorial-skip" type="button">跳過</button>
     </div>
 
+    <div id="turn-step-counter" aria-label="本回合行動步數"><span class="step-lbl">步數</span><span>0/4</span></div>
     <div id="table-cards-dock"></div>
 
     <div id="player-float">
@@ -2018,11 +2074,11 @@
             </div>
             <div class="codex-rule-row">
               <div class="codex-rule-title">自裁與處決</div>
-              <div class="codex-rule-desc">拖槍指向自己「自裁試煉 (0 ◆)」空包彈獲 +1 ◆（剩餘 ≤ 2 發獲 +3 ◆）；拖槍抵住對手「處決開火 (-2 ◆)」命中扣 2 血並搶一半籌碼；拖向順序下一位可「PASS (-1 ◆)」不洗牌交槍（受《逆轉時針》影響，接手者本回合禁止連續 PASS）。</div>
+              <div class="codex-rule-desc">初始籌碼 3 ◆；拖槍指向自己「自裁試煉 (0 ◆)」無傷存活獲 +2 ◆（剩餘 ≤ 2 發獲 +3 ◆）；拖槍抵住對手「處決開火 (-2 ◆)」命中扣 2 血並搶一半籌碼；拖向順序下一位可「PASS (-1 ◆)」不洗牌交槍（受《逆轉時針》影響，籌碼足夠時允許連續 PASS）。</div>
             </div>
             <div class="codex-rule-row">
-              <div class="codex-rule-title">獻祭抽牌與瀕死覺醒</div>
-              <div class="codex-rule-desc">右下角花費 3 ◆ 可「獻祭抽牌」；血量降至 1 HP 進入瀕死狂熱，處決開火與獻祭抽牌消耗全面減半。</div>
+              <div class="codex-rule-title">獻祭抽牌與單回合行動上限</div>
+              <div class="codex-rule-desc">右下角花費 2 ◆ 可「獻祭抽牌」；1 HP 瀕死狂熱時處決與獻祭抽牌消耗減半。單回合最多執行 3 次出牌或抽牌（第 4 步強制開槍或 PASS），且《貪婪之手》不可奪取《貪婪之手》。</div>
             </div>
             <div class="codex-rule-row">
               <div class="codex-rule-title">手牌溢出隔離</div>
@@ -2178,6 +2234,9 @@
     if (vh > vw) { stage.style.width = vh + 'px'; stage.style.height = vw + 'px'; }
     else { stage.style.width = vw + 'px'; stage.style.height = vh + 'px'; }
     resizeFx();
+    if (typeof state !== 'undefined' && typeof gunDrag !== 'undefined' && state.lockedTarget === null && !gunDrag.active) {
+      resetGunToCenter();
+    }
   }
   if (window.visualViewport) window.visualViewport.addEventListener('resize', syncViewport);
 
@@ -2570,6 +2629,25 @@
           stopHeartbeatNode();
         }
       },
+      flatline() {
+        if (muted) return;
+        const c = ensure();
+        if (!c || !masterGain) return;
+        try {
+          const now = c.currentTime;
+          const osc = c.createOscillator();
+          const g = c.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(980, now);
+          g.gain.setValueAtTime(0.0001, now);
+          g.gain.linearRampToValueAtTime(0.15, now + 0.025);
+          g.gain.setValueAtTime(0.15, now + 0.92);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 1.28);
+          osc.connect(g).connect(masterGain);
+          osc.start(now);
+          osc.stop(now + 1.32);
+        } catch (_) {}
+      },
       // Legacy compatibility aliases for P2P SFX messages
       ui()       { play('lockClick', 0.78); },
       grab()     { play('gunPickup', 0.9); },
@@ -2584,23 +2662,29 @@
   const fxCtx = fxCanvas.getContext('2d');
   let particles = [], embers = [], fxRaf = null;
   function resizeFx() { const { w, h } = stageSize(); fxCanvas.width = w; fxCanvas.height = h; }
+  function trimParticlePool() {
+    if (particles.length > 48) particles.splice(0, particles.length - 48);
+  }
   function initEmbers() {
     embers = [];
-    for (let i = 0; i < 18; i++) embers.push({ x: Math.random() * fxCanvas.width, y: Math.random() * fxCanvas.height, r: 1 + Math.random() * 2, vy: -0.2 - Math.random() * 0.35, vx: (Math.random() - 0.5) * 0.28, a: 0.16 + Math.random() * 0.36 });
+    for (let i = 0; i < 12; i++) embers.push({ x: Math.random() * fxCanvas.width, y: Math.random() * fxCanvas.height, r: 1 + Math.random() * 2, vy: -0.2 - Math.random() * 0.35, vx: (Math.random() - 0.5) * 0.28, a: 0.16 + Math.random() * 0.36 });
   }
-  function spawnBloodBurst(nx, ny, count = 72) {
+  function spawnBloodBurst(nx, ny, count = 15) {
     const cx = nx * fxCanvas.width, cy = ny * fxCanvas.height;
-    for (let i = 0; i < count; i++) {
+    const n = Math.min(15, count);
+    for (let i = 0; i < n; i++) {
       const ang = Math.random() * Math.PI * 2, spd = 2.5 + Math.random() * 13;
-      particles.push({ type: 'blood', x: cx, y: cy, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd - 2.2, r: 2.5 + Math.random() * 9, alpha: 0.95, decay: 0.012 + Math.random() * 0.014, color: Math.random() > 0.3 ? '#b8001f' : '#ff1439' });
+      particles.push({ type: 'blood', x: cx, y: cy, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd - 2.2, r: 3.2 + Math.random() * 9.5, alpha: 0.95, decay: 0.014 + Math.random() * 0.014, color: Math.random() > 0.3 ? '#b8001f' : '#ff1439' });
     }
+    trimParticlePool();
   }
   function spawnBackfireSmoke(nx, ny) {
     const cx = nx * fxCanvas.width, cy = ny * fxCanvas.height;
-    for (let i = 0; i < 34; i++) {
+    for (let i = 0; i < 14; i++) {
       const ang = Math.random() * Math.PI * 2, spd = 1.2 + Math.random() * 6;
-      particles.push({ type: 'smoke', x: cx, y: cy, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd - 1.4, r: 8 + Math.random() * 20, alpha: 0.78, decay: 0.018 + Math.random() * 0.012, color: Math.random() > 0.25 ? '#1c181a' : '#ff6a2b' });
+      particles.push({ type: 'smoke', x: cx, y: cy, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd - 1.4, r: 10 + Math.random() * 20, alpha: 0.78, decay: 0.02 + Math.random() * 0.012, color: Math.random() > 0.25 ? '#1c181a' : '#ff6a2b' });
     }
+    trimParticlePool();
   }
   function seatChipAnchorPoint(seatIdx) {
     const { w, h } = stageSize();
@@ -2626,7 +2710,7 @@
   function spawnChipFountainLocal(fromSeatIdx, toSeatIdx, count = 10) {
     const fromPt = seatChipAnchorPoint(fromSeatIdx);
     const toPt = seatChipAnchorPoint(toSeatIdx);
-    const total = Math.max(6, Math.min(20, count));
+    const total = Math.max(6, Math.min(14, count));
     const colors = ['#f5d076', '#ffe8a3', '#ff2a4a', '#d4af37', '#ff526f'];
     let arrived = false;
     for (let i = 0; i < total; i++) {
@@ -2652,14 +2736,26 @@
     }
   }
 
-  function showExecStampLocal(text) {
-    const el = document.getElementById('exec-stamp');
-    if (!el) return;
-    el.textContent = text;
-    el.classList.remove('show');
-    void el.offsetWidth;
-    el.classList.add('show');
-    later(() => el.classList.remove('show'), 1150);
+  function triggerSilentEliminationLocal(seatIdx) {
+    AudioEngine.flatline();
+    const speechEl = document.getElementById(`speech-${seatIdx}`);
+    if (speechEl) { clearTimeout(speechEl._tid); speechEl.classList.remove('show'); speechEl.textContent = ''; }
+    if (seatIdx === net.mySeat) return;
+    const seat = document.getElementById(`seat-${seatIdx}`);
+    const meta = document.getElementById(`meta-${seatIdx}`);
+    if (meta) meta.classList.add('dead');
+    const pt = seatCardTargetPoint(seatIdx);
+    if (pt) spawnEmberBurstStage(pt.x, pt.y, 12);
+    if (!seat) return;
+    seat.dataset.elimStarted = '1';
+    seat.classList.remove('sunk');
+    seat.classList.add('dead', 'dying-tremor');
+    later(() => {
+      seat.classList.remove('dying-tremor');
+      later(() => {
+        if (seat.classList.contains('dead')) seat.classList.add('sunk');
+      }, 180);
+    }, 250);
   }
 
   function startShotDramaLocal(targetSeatIdx) {
@@ -2714,12 +2810,14 @@
     }
   }
 
-  function spawnEmberBurstStage(sx, sy, count = 26) {
+  function spawnEmberBurstStage(sx, sy, count = 14) {
     const colors = ['#ff3b14', '#ff7b00', '#ffd066', '#c8102e'];
-    for (let i = 0; i < count; i++) {
+    const n = Math.min(15, count);
+    for (let i = 0; i < n; i++) {
       const ang = Math.random() * Math.PI * 2, spd = 0.8 + Math.random() * 4.4;
-      particles.push({ type: 'ember', x: sx, y: sy, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd - 1.6, r: 1.8 + Math.random() * 4.2, alpha: 0.95, decay: 0.018 + Math.random() * 0.016, color: colors[i % colors.length] });
+      particles.push({ type: 'ember', x: sx, y: sy, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd - 1.6, r: 2.0 + Math.random() * 4.2, alpha: 0.95, decay: 0.02 + Math.random() * 0.016, color: colors[i % colors.length] });
     }
+    trimParticlePool();
   }
   function tickFx() {
     fxCtx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
@@ -2959,6 +3057,7 @@
       modeCount: state.modeCount,
       selectedMaxHp: state.selectedMaxHp,
       turnIdx: state.turnIdx,
+      turnSteps: state.turnSteps || 0,
       direction: state.direction,
       chamberIdx: state.chamberIdx,
       pot: state.pot,
@@ -3016,11 +3115,11 @@
     return isBerserk(p) ? Math.max(0, Math.floor(base / 2)) : base;
   }
   function getBloodDrawCost(p) {
-    return isBerserk(p) ? 1 : 3;
+    return isBerserk(p) ? 1 : 2;
   }
   function getSelfPullGain(p) {
     const rem = 6 - state.chamberIdx;
-    const base = rem <= 2 ? 3 : 1;
+    const base = rem <= 2 ? 3 : 2;
     return (p && p.doubleDmg) ? base * 2 : base;
   }
 
@@ -3122,7 +3221,7 @@
     state.busy = true; state.lockedTarget = null; state.overflowMode = false;
     state.direction = 1; state.pot = 2;
     state.turnIdx = Math.floor(Math.random() * count);
-    state.lastHitSeat = null;
+    state.lastHitSeat = null; state.turnSteps = 0;
     acquireWakeLock();
 
     if (p2pMeta && net.mode === 'host') {
@@ -3130,7 +3229,7 @@
       net.seatPeers = p2pMeta.seatPeers;
       state.players = chosen.map((cid, idx) => ({
         seatIndex: idx, isHuman: p2pMeta.humanFlags[idx], charId: cid, nick: p2pMeta.nicks[idx] || '',
-        hp: maxHp, maxHp, chips: 2,
+        hp: maxHp, maxHp, chips: 3,
         maxCards: cid === 'nova' ? 5 : MAX_HAND, items: cid === 'nova' ? [makeItem('eye')] : [],
         hurt: false, dead: false, killedBy: null, himariUsed: false,
         doubleDmg: false, shield: false, scapegoat: false, cuffed: false, cursed: false, curseCardsUsed: 0, forcedSelf: false,
@@ -3141,7 +3240,7 @@
       net.seatPeers = [];
       state.players = chosen.map((cid, idx) => ({
         seatIndex: idx, isHuman: idx === 0, charId: cid, nick: '',
-        hp: maxHp, maxHp, chips: 2,
+        hp: maxHp, maxHp, chips: 3,
         maxCards: cid === 'nova' ? 5 : MAX_HAND, items: cid === 'nova' ? [makeItem('eye')] : [],
         hurt: false, dead: false, killedBy: null, himariUsed: false,
         doubleDmg: false, shield: false, scapegoat: false, cuffed: false, cursed: false, curseCardsUsed: 0, forcedSelf: false,
@@ -3324,7 +3423,7 @@
       const p = state.players[i], info = ROSTER[p.charId], posCls = seatPositionClass(vs, state.players.length);
       const seat = document.createElement('div');
       seat.className = `seat ${posCls}`; seat.id = `seat-${i}`;
-      seat.innerHTML = `<div class="speech" id="speech-${i}"></div><div class="dead-stamp">OUT</div><div class="portrait-wrap"><img id="portrait-${i}" src="${ASSETS[p.charId].normal}" alt="${info.name}"></div>`;
+      seat.innerHTML = `<div class="speech" id="speech-${i}"></div><div class="portrait-wrap"><img id="portrait-${i}" src="${ASSETS[p.charId].normal}" alt="${info.name}"></div>`;
       layer.appendChild(seat);
 
       const meta = document.createElement('div');
@@ -3541,7 +3640,9 @@
       const p = state.players[i], seat = document.getElementById(`seat-${i}`), meta = document.getElementById(`meta-${i}`), row = document.getElementById(`opp-cards-${i}`);
       if (!seat || !meta || !row) continue;
       const isActive = state.turnIdx === i && !p.dead && !state.gameOver;
-      seat.classList.toggle('active-turn', isActive); seat.classList.toggle('dead', p.dead); seat.classList.toggle('is-cursed', !!p.cursed && !p.dead); seat.classList.toggle('is-berserk', isBerserk(p)); meta.classList.toggle('active-turn', isActive);
+      seat.classList.toggle('active-turn', isActive); seat.classList.toggle('dead', p.dead); seat.classList.toggle('is-cursed', !!p.cursed && !p.dead); seat.classList.toggle('is-berserk', isBerserk(p)); meta.classList.toggle('active-turn', isActive); meta.classList.toggle('dead', p.dead);
+      if (p.dead && !seat.dataset.elimStarted) { seat.classList.add('sunk'); }
+      if (!p.dead) { delete seat.dataset.elimStarted; seat.classList.remove('dying-tremor', 'sunk'); }
       const img = document.getElementById(`portrait-${i}`), targetSrc = p.hurt || p.dead ? ASSETS[p.charId].hurt : ASSETS[p.charId].normal;
       if (img.getAttribute('src') !== targetSrc) img.setAttribute('src', targetSrc);
       const nmEl = document.getElementById(`name-${i}`);
@@ -3583,7 +3684,15 @@
     const drawBtn = document.getElementById('btn-blood-draw');
     if (drawBtn) {
       drawBtn.innerHTML = `<span>${isBerserk(me) ? '狂熱抽牌' : '獻祭抽牌'} (-${drawCost}</span>${SVG.chip}<span>)</span>`;
-      drawBtn.disabled = !(canUseGun && me.chips >= drawCost);
+      drawBtn.disabled = !(canUseGun && !isTurnStepCapped() && me.chips >= drawCost);
+    }
+    const stepEl = document.getElementById('turn-step-counter');
+    if (stepEl) {
+      const usedSteps = Math.min(4, state.turnSteps || 0);
+      const showStep = isMyTurnSpotlight && !state.overflowMode;
+      stepEl.classList.toggle('show', showStep);
+      stepEl.classList.toggle('capped', usedSteps >= 3);
+      stepEl.innerHTML = `<span class="step-lbl">步數</span><span>${usedSteps}/4</span>`;
     }
     renderTarotDock(myTurn && !state.greedPickerOpen && !state.ghostPickerOpen);
   }
@@ -3593,11 +3702,12 @@
     const me = myPlayer();
     if (!me) return;
     dock.innerHTML = '';
+    const stepCapped = isTurnStepCapped() && !state.overflowMode;
     me.items.forEach((item) => {
       const meta = ITEMS[item.key];
       const card = document.createElement('div');
       const isSealed = isCardSealed(me) && !state.overflowMode;
-      card.className = 'tarot-card' + ((!myTurn || state.lockedTarget !== null || isSealed) ? ' locked' : '') + (isSealed ? ' cursed-sealed' : '');
+      card.className = 'tarot-card' + ((!myTurn || state.lockedTarget !== null || isSealed || stepCapped) ? ' locked' : '') + (isSealed ? ' cursed-sealed' : '') + (stepCapped ? ' step-locked' : '');
       card.dataset.uid = String(item.uid);
       card.innerHTML = cardArtMarkup(meta, 'tc-name');
       attachCardDrag(card, item);
@@ -3631,6 +3741,11 @@
 
   // ================= REVOLVER POSITION, TEMPLE AIM & DRAG =================
   let gunPose = { flip: 1, angle: -15, scale: 1 };
+  function setGunStagePos(x, y) {
+    const actor = document.getElementById('gun-actor');
+    if (!actor) return;
+    actor.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
+  }
   function applyGunPose(scaleOverride = null) {
     const wrap = document.getElementById('gun-pose-wrap');
     if (!wrap) return;
@@ -3667,8 +3782,7 @@
       const gx = w * 0.5;
       const gy = h * 0.80;
       actor.classList.add('aim-self');
-      actor.style.left = gx + 'px';
-      actor.style.top = gy + 'px';
+      setGunStagePos(gx, gy);
       gunPose = { flip: 1, angle: 102, scale: sc };
       applyGunPose();
       return { gunX: gx, gunY: gy, templeX: w * 0.5, templeY: h * 0.82, gw, gh, side: 0 };
@@ -3693,16 +3807,16 @@
     const gunX = Math.max(gw * 0.44, Math.min(w - gw * 0.44, templeX + side * (gw * sc * 0.42)));
     const gunY = Math.max(gh * 0.46, Math.min(h - gh * 0.46, templeY + (gh * sc * 0.20)));
     actor.classList.add('aim-temple');
-    actor.style.left = gunX + 'px';
-    actor.style.top = gunY + 'px';
+    setGunStagePos(gunX, gunY);
     gunPose = { flip, angle: 9, scale: sc };
     applyGunPose();
     return { gunX, gunY, templeX, templeY, gw, gh, side };
   }
   function resetGunToCenter() {
     const actor = document.getElementById('gun-actor');
+    const { w, h } = stageSize();
     actor.classList.remove('locked', 'dragging', 'aim-temple', 'aim-self', 'tense-tremor');
-    actor.style.left = '50%'; actor.style.top = '69%';
+    setGunStagePos(w * 0.5, h * 0.69);
     hideConfirmMenu(); state.lockedTarget = null;
   }
   function triggerRecoil(isLive = true) {
@@ -3793,9 +3907,9 @@
     } else {
       const execBlocked = me.chips < execCost;
       const isNextSeat = !state.tutorialMode && targetIdx === nextLivingIndex(net.mySeat);
-      const passBlocked = me.chips < spinCost || me.cursed || me.forcedSelf;
+      const passBlocked = me.chips < spinCost || me.cursed;
       const execLabel = `處決開火 (-${execCost})`;
-      const passLabel = me.forcedSelf ? '禁止連 PASS' : (me.cursed ? 'PASS 封印' : `PASS (-${spinCost})`);
+      const passLabel = me.cursed ? 'PASS 封印' : `PASS (-${spinCost})`;
       const passBtnHtml = isNextSeat
         ? `<button class="cs-btn cfm-btn" id="cfm-spin" type="button" ${passBlocked ? 'disabled' : ''}>${passLabel}</button>`
         : '';
@@ -3851,14 +3965,14 @@
     gunActorEl.setPointerCapture(e.pointerId);
     gunActorEl.classList.remove('ready'); gunActorEl.classList.add('dragging');
     const pt = toStageCoords(e.clientX, e.clientY);
-    gunActorEl.style.left = pt.x + 'px'; gunActorEl.style.top = pt.y + 'px';
+    setGunStagePos(pt.x, pt.y);
     applyGunPose(1.12);
   });
   gunActorEl.addEventListener('pointermove', (e) => {
     if (!gunDrag.active || e.pointerId !== gunDrag.pointerId) return;
     e.preventDefault();
     const pt = toStageCoords(e.clientX, e.clientY);
-    gunActorEl.style.left = pt.x + 'px'; gunActorEl.style.top = pt.y + 'px';
+    setGunStagePos(pt.x, pt.y);
     const hit = detectGunDropTarget(pt.x, pt.y);
     if (hit !== gunDrag.hoverTarget) {
       clearTargetLocks(); gunDrag.hoverTarget = hit;
@@ -3916,7 +4030,7 @@
   // ================= UNTRANSFORMED CARD DRAG + OVERFLOW + GREED PICKER =================
   function openGreedPicker(victimIdx, greedCardUid = null) {
     const victim = state.players[victimIdx];
-    if (!victim || victim.dead || victim.items.length === 0) { renderAll(); return; }
+    if (!hasStealableCards(victim)) { showToastLocal('目標無可奪取卡牌', SVG.greed); renderAll(); return; }
     state.greedPickerOpen = true;
     const overlay = document.getElementById('greed-picker');
     document.getElementById('greed-picker-title').textContent = `挑選奪取 ${ROSTER[victim.charId].name} 的明牌`;
@@ -3926,16 +4040,20 @@
       const m = ITEMS[it.key];
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'greed-pick-card';
+      const isGreedCard = it.key === 'greed';
+      btn.className = 'greed-pick-card' + (isGreedCard ? ' greed-disabled' : '');
+      btn.disabled = isGreedCard;
       btn.innerHTML = cardArtMarkup(m, 'gp-name');
-      bindInstantBtn(btn, () => {
-        closeGreedPicker();
-        if (net.mode === 'client') {
-          sendToHost({ type: 'ACTION_USE_GREED', uid: greedCardUid, victimIdx, stealIdx: idx });
-        } else {
-          completeGreedSteal(net.mySeat, victimIdx, idx);
-        }
-      });
+      if (!isGreedCard) {
+        bindInstantBtn(btn, () => {
+          closeGreedPicker();
+          if (net.mode === 'client') {
+            sendToHost({ type: 'ACTION_USE_GREED', uid: greedCardUid, victimIdx, stealIdx: idx });
+          } else {
+            completeGreedSteal(net.mySeat, victimIdx, idx);
+          }
+        });
+      }
       box.appendChild(btn);
     });
     overlay.classList.add('show');
@@ -3950,9 +4068,14 @@
   function completeGreedSteal(actorIdx, victimIdx, stealIdx) {
     const actor = state.players[actorIdx];
     const victim = state.players[victimIdx];
-    if (!victim || victim.items.length === 0) { renderAll(); syncStateToClients(); return; }
+    if (!hasStealableCards(victim)) { renderAll(); syncStateToClients(); return; }
+    let safeIdx = Math.max(0, Math.min(victim.items.length - 1, stealIdx));
+    if (victim.items[safeIdx] && victim.items[safeIdx].key === 'greed') {
+      safeIdx = victim.items.findIndex(it => it.key !== 'greed');
+      if (safeIdx === -1) { renderAll(); syncStateToClients(); return; }
+    }
+    state.turnSteps = (state.turnSteps || 0) + 1;
     if (actor && actor.cursed) actor.curseCardsUsed = (actor.curseCardsUsed || 0) + 1;
-    const safeIdx = Math.max(0, Math.min(victim.items.length - 1, stealIdx));
     const stolen = victim.items.splice(safeIdx, 1)[0];
     if (!victim.isHuman) showSpeech(victimIdx, randChoice(ROSTER[victim.charId].lines.stolen));
     if (victimIdx === net.mySeat) {
@@ -3992,6 +4115,7 @@
     if (key === 'greed' && targetIdx !== null) {
       const t = state.players[targetIdx];
       if (!t || t.dead || t.items.length === 0) return '目標無牌可奪';
+      if (!hasStealableCards(t)) return '目標無可奪取卡牌';
     }
     return null;
   }
@@ -4003,11 +4127,11 @@
     if (ghostEl && cardEl) {
       const dest = elementCenterInStage(cardEl);
       ghostEl.classList.remove('is-dragged');
-      ghostEl.style.transition = 'left 0.22s cubic-bezier(0.22, 1, 0.36, 1), top 0.22s cubic-bezier(0.22, 1, 0.36, 1), transform 0.22s ease, opacity 0.22s ease';
+      ghostEl.style.left = '0px';
+      ghostEl.style.top = '0px';
+      ghostEl.style.transition = 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease';
       requestAnimationFrame(() => {
-        ghostEl.style.left = dest.x + 'px';
-        ghostEl.style.top = dest.y + 'px';
-        ghostEl.style.transform = 'translate(-50%, -50%) scale(0.92)';
+        ghostEl.style.transform = `translate3d(${dest.x}px, ${dest.y}px, 0) translate(-50%, -50%) scale(0.92)`;
         ghostEl.style.opacity = '0.65';
       });
       later(() => {
@@ -4051,6 +4175,11 @@
         showToastLocal('死亡詛咒封印 · 本輪已達 1 張用牌上限', SVG.skull);
         return;
       }
+      if (isTurnStepCapped() && !state.overflowMode) {
+        AudioEngine.lockClick();
+        showToastLocal('已達單回合出牌上限', SVG.skull);
+        return;
+      }
       e.preventDefault(); e.stopPropagation();
       AudioEngine.cardDrag();
       active = true; pointerId = e.pointerId; hoveredSeat = null; rawHoverSeat = null;
@@ -4059,8 +4188,9 @@
       const pt = toStageCoords(e.clientX, e.clientY);
       ghost = document.createElement('div');
       ghost.className = 'flying-card is-dragged';
-      ghost.style.left = pt.x + 'px';
-      ghost.style.top = pt.y + 'px';
+      ghost.style.left = '0px';
+      ghost.style.top = '0px';
+      ghost.style.transform = `translate3d(${pt.x}px, ${pt.y}px, 0) translate(-50%, -50%) scale(1.12)`;
       ghost.innerHTML = cardArtMarkup(meta, 'tc-name');
       dragLayer.appendChild(ghost);
       cardEl.setPointerCapture(e.pointerId);
@@ -4085,12 +4215,12 @@
       } else if (meta.targetMode === 'seatWithItems') {
         let anyTarget = false;
         for (let i = 0; i < state.players.length; i++) {
-          if (i !== net.mySeat && !state.players[i].dead && state.players[i].items.length > 0) {
+          if (i !== net.mySeat && hasStealableCards(state.players[i])) {
             document.getElementById(`seat-${i}`)?.classList.add('greed-target');
             anyTarget = true;
           }
         }
-        if (!anyTarget) showToastLocal('目標無牌可奪', SVG.greed);
+        if (!anyTarget) showToastLocal('目標無可奪取卡牌', SVG.greed);
       } else if (meta.targetMode === 'seatAny') {
         let anyUncuffed = false;
         for (let i = 0; i < state.players.length; i++) {
@@ -4109,8 +4239,7 @@
       if (!active || e.pointerId !== pointerId || !ghost) return;
       e.preventDefault();
       const pt = toStageCoords(e.clientX, e.clientY);
-      ghost.style.left = pt.x + 'px';
-      ghost.style.top = pt.y + 'px';
+      ghost.style.transform = `translate3d(${pt.x}px, ${pt.y}px, 0) translate(-50%, -50%) scale(1.12)`;
 
       if (state.overflowMode) {
         const rawHit = detectSeatAt(pt.x, pt.y, false);
@@ -4157,10 +4286,11 @@
           const gRef = ghost; ghost = null;
           const dest = seatCardTargetPoint(targetIdx);
           gRef.classList.remove('is-dragged');
+          gRef.style.left = '0px';
+          gRef.style.top = '0px';
+          gRef.style.transition = 'transform 0.38s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease';
           requestAnimationFrame(() => {
-            gRef.style.left = dest.x + 'px';
-            gRef.style.top = dest.y + 'px';
-            gRef.style.transform = 'translate(-50%, -50%) scale(0.65)';
+            gRef.style.transform = `translate3d(${dest.x}px, ${dest.y}px, 0) translate(-50%, -50%) scale(0.65)`;
           });
           AudioEngine.cardUse();
           if (net.mode === 'client') {
@@ -4193,6 +4323,7 @@
           AudioEngine.cardUse();
           spawnEmberBurstStage(pt.x, pt.y, 36);
           ghost.classList.remove('is-dragged');
+          ghost.style.left = pt.x + 'px'; ghost.style.top = pt.y + 'px'; ghost.style.transform = '';
           ghost.classList.add('burn-out');
           const gRef = ghost; ghost = null;
           if (net.mode === 'client') {
@@ -4227,6 +4358,7 @@
         AudioEngine.cardUse();
         spawnEmberBurstStage(pt.x, pt.y, 32);
         ghost.classList.remove('is-dragged');
+        ghost.style.left = pt.x + 'px'; ghost.style.top = pt.y + 'px'; ghost.style.transform = '';
         ghost.classList.add('burn-out');
         const gRef = ghost; ghost = null;
         later(() => { gRef.remove(); openGreedPicker(victimIdx, item.uid); }, 280);
@@ -4245,6 +4377,7 @@
         AudioEngine.cardUse();
         spawnEmberBurstStage(pt.x, pt.y, 30);
         ghost.classList.remove('is-dragged');
+        ghost.style.left = pt.x + 'px'; ghost.style.top = pt.y + 'px'; ghost.style.transform = '';
         ghost.classList.add('burn-out');
         const gRef = ghost; ghost = null;
         if (net.mode === 'client') {
@@ -4253,6 +4386,7 @@
           return;
         }
         me.items.splice(myIdx, 1);
+        state.turnSteps = (state.turnSteps || 0) + 1;
         if (me.cursed) me.curseCardsUsed = (me.curseCardsUsed || 0) + 1;
         later(() => {
           gRef.remove();
@@ -4277,6 +4411,7 @@
         if (!isSpecialItem) AudioEngine.cardUse();
         spawnEmberBurstStage(pt.x, pt.y, 34);
         ghost.classList.remove('is-dragged');
+        ghost.style.left = pt.x + 'px'; ghost.style.top = pt.y + 'px'; ghost.style.transform = '';
         ghost.classList.add('burn-out');
         const gRef = ghost; ghost = null;
         if (net.mode === 'client') {
@@ -4329,6 +4464,12 @@
 
   function isCardSealed(p) {
     return !!(p && p.cursed && (p.curseCardsUsed || 0) >= 1);
+  }
+  function isTurnStepCapped() {
+    return (state.turnSteps || 0) >= 3;
+  }
+  function hasStealableCards(victim) {
+    return !!(victim && !victim.dead && Array.isArray(victim.items) && victim.items.some(it => it.key !== 'greed'));
   }
 
   function clearAllCurses() {
@@ -4424,7 +4565,8 @@
       victim.doubleDmg = false; victim.shield = false; victim.scapegoat = false;
       victim.cuffed = false; victim.cursed = false; victim.curseCardsUsed = 0;
       victim.forcedSelf = false; victim.extraTurn = false; victim.knownNext = null;
-      if (!victim.isHuman) showSpeech(victim.seatIndex, randChoice(ROSTER[victim.charId].lines.dead));
+      triggerSilentEliminationLocal(victim.seatIndex);
+      emitFx('SILENT_ELIM', { seatIdx: victim.seatIndex });
       // Camilla passive: heal +2 HP when eliminating an opponent with her shot
       if (shooterIdx !== null && shooterIdx !== victim.seatIndex) {
         const shooter = state.players[shooterIdx];
@@ -4594,6 +4736,7 @@
       nextIdx = nextLivingIndex(state.turnIdx);
     }
     state.turnIdx = nextIdx;
+    state.turnSteps = 0;
     const cur = state.players[nextIdx];
 
     if (cur.cuffed && skipGuard < state.players.length) {
@@ -4632,7 +4775,8 @@
   function executeBloodDraw(actorIdx, onDone = null) {
     const actor = state.players[actorIdx];
     const cost = getBloodDrawCost(actor);
-    if (!actor || actor.dead || actor.chips < cost || state.busy || state.gameOver) return;
+    if (!actor || actor.dead || actor.chips < cost || state.busy || state.gameOver || isTurnStepCapped()) return;
+    state.turnSteps = (state.turnSteps || 0) + 1;
     actor.chips -= cost;
     state.busy = true;
     const it = makeItem(randChoice(ITEM_KEYS));
@@ -4675,7 +4819,6 @@
         const selfGain = getSelfPullGain(actor);
         const { victim, finalDmg } = applyDamage(actorIdx, baseDmg, actorIdx);
         const survivedUnscathed = (victim.seatIndex !== actorIdx) || finalDmg <= 0;
-        if (victim.dead) { showExecStampLocal('EXECUTION'); emitFx('EXEC_STAMP', { text: 'EXECUTION' }); }
         if (survivedUnscathed && !actor.dead) {
           actor.chips += selfGain;
           clampPlayerStats(actor);
@@ -4712,9 +4855,8 @@
     const actor = state.players[actorIdx];
     const nextIdx = nextLivingIndex(actorIdx);
     const target = state.players[nextIdx], cost = getSpinCost(actor);
-    if (!actor || actor.dead || !target || target.dead || nextIdx === actorIdx || actor.cursed || actor.forcedSelf || actor.chips < cost) { state.busy = false; return; }
+    if (!actor || actor.dead || !target || target.dead || nextIdx === actorIdx || actor.cursed || actor.chips < cost) { state.busy = false; return; }
     actor.chips = Math.max(0, actor.chips - cost); clampPlayerStats(actor); state.busy = true;
-    target.forcedSelf = true;
     AudioEngine.gunPickup(); emitFx('SFX', { name: 'gunPickup' });
     pointGunAt(nextIdx); emitFx('GUN_POINT', { seatIdx: nextIdx });
     showToast(`${playerDisplayName(actor)} PASS（不洗牌）➔ ${playerDisplayName(target)} 禁止連續 PASS`, SVG.spinner);
@@ -4747,9 +4889,6 @@
         }, 240);
         const baseDmg = actor.doubleDmg ? 4 : 2;
         const { victim, finalDmg } = applyDamage(targetIdx, baseDmg, actorIdx);
-        if (victim.dead) {
-          showExecStampLocal('EXECUTION'); emitFx('EXEC_STAMP', { text: 'EXECUTION' });
-        }
         const plunderTxt = fullPlunder ? `全額掠奪 ${stolen}` : `奪取 ${stolen}`;
         showToast(`處決命中 · ${playerDisplayName(victim)} -${finalDmg} HP · ${plunderTxt}`);
         if (!actor.isHuman) showSpeech(actorIdx, randChoice(ROSTER[actor.charId].lines.execHit));
@@ -4775,6 +4914,7 @@
       renderAll(); syncStateToClients(); return false;
     }
     actor.items.splice(itemSlotIdx, 1);
+    state.turnSteps = (state.turnSteps || 0) + 1;
     if (actor.cursed) actor.curseCardsUsed = (actor.curseCardsUsed || 0) + 1;
     if (key === 'adrenaline' || key === 'shield') { AudioEngine.healWine(); emitFx('SFX', { name: 'healWine' }); }
     else if (key !== 'spinner') { if (!alreadyPlayedUse) AudioEngine.cardUse(); emitFx('SFX', { name: 'cardUse' }); }
@@ -4830,12 +4970,12 @@
   function findItemIdx(player, key) { return player.items.findIndex(it => it.key === key); }
 
   function pickBestStealIdx(victim) {
-    const prio = ['double', 'eye', 'shield', 'cuffs', 'mask', 'adrenaline', 'spinner', 'reverse', 'greed'];
+    const prio = ['double', 'eye', 'shield', 'cuffs', 'mask', 'adrenaline', 'spinner', 'reverse'];
     for (const k of prio) {
       const idx = findItemIdx(victim, k);
       if (idx !== -1) return idx;
     }
-    return 0;
+    return victim.items.findIndex(it => it.key !== 'greed');
   }
 
   function runAiTurn() {
@@ -4876,6 +5016,7 @@
         const target = [...uncuffed].sort((a, b) => (findItemIdx(b, 'double') !== -1 ? 10 : 0) + b.chips - ((findItemIdx(a, 'double') !== -1 ? 10 : 0) + a.chips))[0];
         ai.items.splice(idxCuffs, 1); renderAll();
         animateCardFromToBurn(fromPt, 'cuffs', centerPt, () => {
+          state.turnSteps = (state.turnSteps || 0) + 1;
           if (ai.cursed) ai.curseCardsUsed = (ai.curseCardsUsed || 0) + 1;
           target.cuffed = true; AudioEngine.cardUse();
           if (target.seatIndex === net.mySeat) {
@@ -4906,13 +5047,15 @@
         return true;
       }
       const idxGreed = findItemIdx(ai, 'greed');
-      const victimsWithItems = enemies.filter(e => e.items.length > 0);
+      const victimsWithItems = enemies.filter(e => hasStealableCards(e));
       if (idxGreed !== -1 && victimsWithItems.length > 0) {
         const victim = randChoice(victimsWithItems);
         const bestIdx = pickBestStealIdx(victim);
-        ai.items.splice(idxGreed, 1); renderAll();
-        animateCardFromToBurn(fromPt, 'greed', centerPt, () => completeGreedSteal(ai.seatIndex, victim.seatIndex, bestIdx));
-        return true;
+        if (bestIdx !== -1) {
+          ai.items.splice(idxGreed, 1); renderAll();
+          animateCardFromToBurn(fromPt, 'greed', centerPt, () => completeGreedSteal(ai.seatIndex, victim.seatIndex, bestIdx));
+          return true;
+        }
       }
       const idxMask = findItemIdx(ai, 'mask');
       if (idxMask !== -1 && !ai.scapegoat && tension >= 3) {
@@ -4927,7 +5070,7 @@
       return false;
     };
 
-    const usedItem = isCardSealed(ai) ? false : tryUseAiItem();
+    const usedItem = (isCardSealed(ai) || isTurnStepCapped()) ? false : tryUseAiItem();
 
     const finishAiShot = () => {
       if (state.gameOver) return;
@@ -4936,7 +5079,7 @@
       const richestEnemy = [...enemies].sort((a, b) => b.chips - a.chips || a.hp - b.hp)[0];
 
       const idxDouble = findItemIdx(ai, 'double');
-      const wantsDouble = !isCardSealed(ai) && idxDouble !== -1 && !ai.doubleDmg && (
+      const wantsDouble = !isCardSealed(ai) && !isTurnStepCapped() && idxDouble !== -1 && !ai.doubleDmg && (
         (ai.knownNext === true && ai.chips >= execCost) ||
         (ai.knownNext === false) ||
         (tension >= 5 && ai.chips >= execCost) ||
@@ -4950,12 +5093,12 @@
         return;
       }
 
-      if (!ai.cursed && ai.chips >= 4 && ai.items.length < getHandLimit(ai) && Math.random() < 0.55) {
+      if (!ai.cursed && !isTurnStepCapped() && ai.chips >= 3 && ai.items.length < getHandLimit(ai) && Math.random() < 0.55) {
         state.busy = false;
         executeBloodDraw(ai.seatIndex, () => { state.busy = true; later(finishAiShot, 420); });
         return;
       }
-      const canSpin = !ai.cursed && !ai.forcedSelf && ai.chips >= spinCost;
+      const canSpin = !ai.cursed && ai.chips >= spinCost;
       const curRem = 6 - state.chamberIdx;
       // High-tension deadlock-proof priority (live odds >= 50%): safe peek -> Execute -> Force Pass (if not forcedSelf) -> guaranteed Self-Shot fallback after 0.8s
       if (curRem <= 2) {
@@ -5292,7 +5435,7 @@
     if (isOver) return;
 
     if (actor.items.length > getHandLimit(actor)) return;
-    if (msg.type === 'ACTION_BLOOD_DRAW') { executeBloodDraw(seatIdx); return; }
+    if (msg.type === 'ACTION_BLOOD_DRAW') { if (!isTurnStepCapped()) executeBloodDraw(seatIdx); return; }
     if (msg.type === 'ACTION_PULL_SELF') { executePullSelf(seatIdx); return; }
     if (msg.type === 'ACTION_SHOOT_TARGET') {
       const t = state.players[msg.targetIdx];
@@ -5300,10 +5443,10 @@
       return;
     }
     if (msg.type === 'ACTION_SPIN_PASS') {
-      if (!actor.forcedSelf && !actor.cursed) executeSpinPass(seatIdx);
+      if (!actor.cursed) executeSpinPass(seatIdx);
       return;
     }
-    if (isCardSealed(actor)) return;
+    if (isCardSealed(actor) || isTurnStepCapped()) return;
     if (msg.type === 'ACTION_USE_CENTER') {
       const idx = actor.items.findIndex(it => it.uid === msg.uid);
       if (idx !== -1) applyItem(seatIdx, idx);
@@ -5314,6 +5457,7 @@
       const t = state.players[msg.targetIdx];
       if (idx === -1 || !t || t.dead || t.cuffed || msg.targetIdx === seatIdx) return;
       actor.items.splice(idx, 1);
+      state.turnSteps = (state.turnSteps || 0) + 1;
       if (actor.cursed) actor.curseCardsUsed = (actor.curseCardsUsed || 0) + 1;
       t.cuffed = true;
       AudioEngine.cardUse(); emitFx('SFX', { name: 'cardUse' });
@@ -5331,7 +5475,8 @@
     if (msg.type === 'ACTION_USE_GREED') {
       const idx = actor.items.findIndex(it => it.uid === msg.uid);
       const victim = state.players[msg.victimIdx];
-      if (idx === -1 || !victim || victim.dead || victim.items.length === 0) return;
+      const targetCard = victim && victim.items[msg.stealIdx];
+      if (idx === -1 || !hasStealableCards(victim) || !targetCard || targetCard.key === 'greed') return;
       actor.items.splice(idx, 1);
       completeGreedSteal(seatIdx, msg.victimIdx, msg.stealIdx);
     }
@@ -5371,6 +5516,7 @@
     state.busy = snap.busy;
     state.gameOver = snap.gameOver;
     state.hasPeekedBlank = snap.hasPeekedBlank;
+    state.turnSteps = snap.turnSteps || 0;
     state.players = snap.players;
     if (state.turnIdx === net.mySeat && !state.busy && !state.gameOver) {
       if (state.lockedTarget === null && !gunDrag.active) pointGunFlat();
@@ -5435,7 +5581,7 @@
       else if (msg.event === 'STEAL') animateStealFlight(p.fromSeatIdx, p.toSeatIdx, p.key, null);
       else if (msg.event === 'SHOT_DRAMA') startShotDramaLocal(p.targetSeatIdx);
       else if (msg.event === 'SHOT_RESULT') endShotDramaLocal(p.outcome);
-      else if (msg.event === 'EXEC_STAMP') showExecStampLocal(p.text || 'EXECUTION');
+      else if (msg.event === 'SILENT_ELIM') triggerSilentEliminationLocal(p.seatIdx);
       else if (msg.event === 'CHIP_FOUNTAIN') spawnChipFountainLocal(p.fromSeatIdx, p.toSeatIdx, p.count || 10);
       else if (msg.event === 'RESULT') later(() => showResultOverlayForWinner(p.winnerSeatIdx), 880);
     }
@@ -5831,7 +5977,7 @@
     if (state.tutorialMode) { AudioEngine.lockClick(); showToastLocal('請依上方指引完成教學步驟'); return; }
     if (isInteractionLocked()) return;
     const me = myPlayer();
-    if (!me || state.turnIdx !== net.mySeat || state.busy || state.gameOver || state.overflowMode || state.greedPickerOpen || state.ghostPickerOpen || state.lockedTarget !== null || me.chips < getBloodDrawCost(me)) return;
+    if (!me || state.turnIdx !== net.mySeat || state.busy || state.gameOver || state.overflowMode || state.greedPickerOpen || state.ghostPickerOpen || state.lockedTarget !== null || isTurnStepCapped() || me.chips < getBloodDrawCost(me)) return;
     if (net.mode === 'client') { state.busy = true; renderAll(); sendToHost({ type: 'ACTION_BLOOD_DRAW' }); }
     else executeBloodDraw(net.mySeat);
   });
@@ -5873,7 +6019,25 @@
     showcaseTimer = setInterval(stepTitleShowcase, 5500);
   }
 
-  window.onload = () => { syncViewport(); initNickInput(); initEmbers(); if (fxRaf) cancelAnimationFrame(fxRaf); tickFx(); startTitleShowcase(); };
+  function preloadAllBase64Images() {
+    const cache = [];
+    const urls = new Set();
+    Object.values(ASSETS).forEach(v => {
+      if (typeof v === 'string') urls.add(v);
+      else if (v && typeof v === 'object') Object.values(v).forEach(u => { if (typeof u === 'string') urls.add(u); });
+    });
+    Object.values(ITEMS).forEach(it => { if (it && typeof it.art === 'string') urls.add(it.art); });
+    urls.forEach(src => {
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = src;
+      if (typeof img.decode === 'function') img.decode().catch(() => {});
+      cache.push(img);
+    });
+    window.__CS_IMG_CACHE = cache;
+  }
+
+  window.onload = () => { syncViewport(); preloadAllBase64Images(); initNickInput(); initEmbers(); resetGunToCenter(); if (fxRaf) cancelAnimationFrame(fxRaf); tickFx(); startTitleShowcase(); };
 })();
 </script>
 </body>
