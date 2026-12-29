@@ -1866,7 +1866,7 @@
             </div>
             <div class="codex-rule-row">
               <div class="codex-rule-title">自裁與處決</div>
-              <div class="codex-rule-desc">拖槍指向自己「自裁試煉 (0 ◆)」空包彈獲 +1 ◆（剩餘 ≤ 2 發獲 +3 ◆）；拖槍抵住對手「處決開火 (-2 ◆)」命中扣 2 血並搶一半籌碼，或「強制接槍 (-1 ◆)」不洗牌轉推。</div>
+              <div class="codex-rule-desc">拖槍指向自己「自裁試煉 (0 ◆)」空包彈獲 +1 ◆（剩餘 ≤ 2 發獲 +3 ◆）；拖槍抵住對手「處決開火 (-2 ◆)」命中扣 2 血並搶一半籌碼；拖向順序下一位可「PASS (-1 ◆)」不洗牌交槍（受《逆轉時針》影響，接手者本回合禁止連續 PASS）。</div>
             </div>
             <div class="codex-rule-row">
               <div class="codex-rule-title">獻祭抽牌與瀕死覺醒</div>
@@ -2089,7 +2089,7 @@
   const ROSTER = {
     cecilia: {
       id: 'cecilia', name: '塞西莉亞', aiType: 'queen',
-      passiveName: '女王威權', passiveDesc: '強制接槍與處決籌碼消耗 -1（接槍 0、處決 1）',
+      passiveName: '女王威權', passiveDesc: 'PASS 與處決籌碼消耗 -1（PASS 0、處決 1）',
       lines: {
         pullSafe: ['區區空包彈，本小姐連眉頭都不會皺。', '籌碼歸我了，看清楚差距。'],
         hurt: ['竟、竟敢弄髒我的禮服……不可原諒！', '唔……別用那種眼神看我！'],
@@ -2934,7 +2934,7 @@
       ? [...rosterIds]
       : (state.selectedRoster.length === count ? [...state.selectedRoster] : ROSTER_ORDER.slice(0, count));
     state.modeCount = count; state.selectedMaxHp = maxHp; state.selectedRoster = chosen;
-    state.tutorialMode = false; state.tutorialStep = 0; document.getElementById('tutorial-guide')?.classList.remove('show');
+    state.dealingRound = false; state.tutorialMode = false; state.tutorialStep = 0; document.getElementById('tutorial-guide')?.classList.remove('show');
     state.gameOver = false; state.humanGhostNotified = false;
     state.busy = true; state.lockedTarget = null; state.overflowMode = false;
     state.direction = 1; state.pot = 2;
@@ -3008,8 +3008,10 @@
   }
 
   function dealRoundCards(onComplete) {
+    if (state.dealingRound) return;
     const recipients = state.players.filter(p => !p.dead);
     if (recipients.length === 0) { if (onComplete) onComplete(); return; }
+    state.dealingRound = true;
     const dealQueue = [];
     recipients.forEach(p => {
       dealQueue.push({ p, extra: false });
@@ -3028,7 +3030,7 @@
           if (!entry.p.dead) entry.p.items.push(it);
           renderAll(); syncStateToClients();
           if (idx === dealQueue.length - 1) {
-            resolveAllAiOverflows(() => { if (onComplete) onComplete(); });
+            resolveAllAiOverflows(() => { state.dealingRound = false; if (onComplete) onComplete(); });
           }
         });
       }, idx * 230);
@@ -3162,7 +3164,7 @@
     if (p.shield) tags.push(`<span class="buff-tag" title="聖潔減傷">${SVG.shield}</span>`);
     if (p.scapegoat) tags.push(`<span class="buff-tag" title="替罪羊">${SVG.mask}</span>`);
     if (p.cuffed) tags.push(`<span class="buff-tag danger" title="蕾絲手銬">${SVG.cuffs}</span>`);
-    if (p.forcedSelf) tags.push(`<span class="buff-tag danger" title="強制接槍">${SVG.spinner}</span>`);
+    if (p.forcedSelf) tags.push(`<span class="buff-tag danger" title="禁止連續 PASS">${SVG.spinner}</span>`);
     return tags.join('');
   }
 
@@ -3174,7 +3176,7 @@
     if (p.cursed) lines.push({ svg: SVG.skull, cls: 'curse', tag: '【死亡詛咒】', desc: isCardSealed(p) ? '受實彈 +1 血 · 本輪牌已封' : '受實彈 +1 血 · 本輪限用 1 牌' });
     if (p.doubleDmg) lines.push({ svg: SVG.double, cls: 'danger', tag: '【猩紅雙倍】', desc: '本回合開槍傷害／回報 ×2' });
     if (p.cuffed) lines.push({ svg: SVG.cuffs, cls: 'danger', tag: '【蕾絲手銬】', desc: '下回合行動已遭封印' });
-    if (p.forcedSelf) lines.push({ svg: SVG.spinner, cls: 'danger', tag: '【強制接槍】', desc: '本回合禁用強制接槍（僅能處決或自裁）' });
+    if (p.forcedSelf) lines.push({ svg: SVG.spinner, cls: 'danger', tag: '【禁止連續 PASS】', desc: '剛接手 PASS，本回合不可連續 PASS（須開槍或出牌）' });
     if (isBerserk(p)) lines.push({ svg: SVG.double, cls: 'danger', tag: '【瀕死狂熱】', desc: '1 HP 覺醒 · 處決與抽牌消耗減半' });
     if (p.charId === 'himari' && !p.himariUsed) lines.push({ svg: SVG.mask, cls: 'gold', tag: '【厄運轉嫁】', desc: '首次致命傷將轉移給隨機對手' });
     if (p.charId === 'lilith') lines.push({ svg: SVG.chip, cls: 'danger', tag: '【痛覺狂喜】', desc: '受傷存活立即獲得 +2 籌碼' });
@@ -3496,20 +3498,27 @@
       });
     } else {
       const execBlocked = me.chips < execCost;
-      const spinBlocked = me.chips < spinCost || me.cursed || me.forcedSelf || state.tutorialMode;
+      const isNextSeat = !state.tutorialMode && targetIdx === nextLivingIndex(net.mySeat);
+      const passBlocked = me.chips < spinCost || me.cursed || me.forcedSelf;
       const execLabel = `處決開火 (-${execCost})`;
-      const spinLabel = me.forcedSelf ? '無法再轉推' : (me.cursed ? '接槍封印' : `強制接槍 (-${spinCost})`);
-      menu.innerHTML = `<button class="cs-btn cfm-btn danger" id="cfm-exec" type="button" ${execBlocked ? 'disabled' : ''}>${execLabel}</button><button class="cs-btn cfm-btn" id="cfm-spin" type="button" ${spinBlocked ? 'disabled' : ''}>${spinLabel}</button><button class="cs-btn cfm-btn" id="cfm-cancel" type="button">取消</button>`;
+      const passLabel = me.forcedSelf ? '禁止連 PASS' : (me.cursed ? 'PASS 封印' : `PASS (-${spinCost})`);
+      const passBtnHtml = isNextSeat
+        ? `<button class="cs-btn cfm-btn" id="cfm-spin" type="button" ${passBlocked ? 'disabled' : ''}>${passLabel}</button>`
+        : '';
+      menu.innerHTML = `<button class="cs-btn cfm-btn danger" id="cfm-exec" type="button" ${execBlocked ? 'disabled' : ''}>${execLabel}</button>${passBtnHtml}<button class="cs-btn cfm-btn" id="cfm-cancel" type="button">取消</button>`;
       bindInstantBtn(document.getElementById('cfm-exec'), () => {
         hideConfirmMenu(); clearTargetLocks(); state.lockedTarget = null; gunActorEl.classList.remove('locked');
         if (net.mode === 'client') { state.busy = true; renderAll(); sendToHost({ type: 'ACTION_SHOOT_TARGET', targetIdx }); }
         else executeShootTarget(net.mySeat, targetIdx);
       });
-      bindInstantBtn(document.getElementById('cfm-spin'), () => {
-        hideConfirmMenu(); clearTargetLocks(); state.lockedTarget = null; resetGunToCenter();
-        if (net.mode === 'client') { state.busy = true; renderAll(); sendToHost({ type: 'ACTION_SPIN_PASS', targetIdx }); }
-        else executeSpinPass(net.mySeat, targetIdx);
-      });
+      const passBtn = document.getElementById('cfm-spin');
+      if (passBtn) {
+        bindInstantBtn(passBtn, () => {
+          hideConfirmMenu(); clearTargetLocks(); state.lockedTarget = null; resetGunToCenter();
+          if (net.mode === 'client') { state.busy = true; renderAll(); sendToHost({ type: 'ACTION_SPIN_PASS' }); }
+          else executeSpinPass(net.mySeat);
+        });
+      }
     }
     bindInstantBtn(document.getElementById('cfm-cancel'), () => { clearTargetLocks(); resetGunToCenter(); pointGunFlat(); renderAll(); });
     menu.classList.add('show');
@@ -4312,16 +4321,18 @@
     }, 1200);
   }
 
-  function executeSpinPass(actorIdx, targetIdx) {
-    const actor = state.players[actorIdx], target = state.players[targetIdx], cost = getSpinCost(actor);
-    if (!actor || !target || target.dead || actor.cursed || actor.forcedSelf || actor.chips < cost) return;
+  function executeSpinPass(actorIdx) {
+    const actor = state.players[actorIdx];
+    const nextIdx = nextLivingIndex(actorIdx);
+    const target = state.players[nextIdx], cost = getSpinCost(actor);
+    if (!actor || !target || target.dead || nextIdx === actorIdx || actor.cursed || actor.forcedSelf || actor.chips < cost) return;
     actor.chips -= cost; state.busy = true;
     target.forcedSelf = true;
     AudioEngine.gunPickup(); emitFx('SFX', { name: 'gunPickup' });
-    pointGunAt(targetIdx); emitFx('GUN_POINT', { seatIdx: targetIdx });
-    showToast(`${playerDisplayName(actor)} 強制接槍（不洗牌）➔ ${playerDisplayName(target)} 禁止再轉推`, SVG.spinner);
+    pointGunAt(nextIdx); emitFx('GUN_POINT', { seatIdx: nextIdx });
+    showToast(`${playerDisplayName(actor)} PASS（不洗牌）➔ ${playerDisplayName(target)} 禁止連續 PASS`, SVG.spinner);
     if (!actor.isHuman) showSpeech(actorIdx, randChoice(ROSTER[actor.charId].lines.spin));
-    renderAll(); syncStateToClients(); later(() => { advanceTurn(targetIdx); }, 820);
+    renderAll(); syncStateToClients(); later(() => { advanceTurn(nextIdx); }, 820);
   }
 
   function executeShootTarget(actorIdx, targetIdx) {
@@ -4539,32 +4550,32 @@
       if (curRem <= 2) {
         if (ai.knownNext === false) { executePullSelf(ai.seatIndex); return; }
         if (ai.chips >= execCost) { executeShootTarget(ai.seatIndex, lowestEnemy.seatIndex); return; }
-        if (canSpin) { executeSpinPass(ai.seatIndex, lowestEnemy.seatIndex); return; }
+        if (canSpin) { executeSpinPass(ai.seatIndex); return; }
         later(() => { if (!state.gameOver && state.turnIdx === ai.seatIndex) executePullSelf(ai.seatIndex); }, 800);
         return;
       }
       if (ai.knownNext === true) {
         if (ai.chips >= execCost) { executeShootTarget(ai.seatIndex, lowestEnemy.seatIndex); return; }
-        if (canSpin) { executeSpinPass(ai.seatIndex, lowestEnemy.seatIndex); return; }
+        if (canSpin) { executeSpinPass(ai.seatIndex); return; }
         executePullSelf(ai.seatIndex); return;
       }
       if (ai.knownNext === false) { executePullSelf(ai.seatIndex); return; }
       if (type === 'yandere') {
         if (tension <= 2 || (tension === 3 && Math.random() < 0.45)) { executePullSelf(ai.seatIndex); return; }
         if (ai.chips >= execCost) { executeShootTarget(ai.seatIndex, richestEnemy.seatIndex); return; }
-        if (canSpin) { executeSpinPass(ai.seatIndex, lowestEnemy.seatIndex); return; }
+        if (canSpin) { executeSpinPass(ai.seatIndex); return; }
         executePullSelf(ai.seatIndex);
       } else if (type === 'calculating') {
         if (tension >= 2 && ai.chips >= execCost && Math.random() < 0.6) { executeShootTarget(ai.seatIndex, lowestEnemy.seatIndex); return; }
-        if (tension >= 2 && canSpin) { executeSpinPass(ai.seatIndex, lowestEnemy.seatIndex); return; }
+        if (tension >= 2 && canSpin) { executeSpinPass(ai.seatIndex); return; }
         executePullSelf(ai.seatIndex);
       } else if (type === 'schemer') {
         if (tension >= 2 && ai.chips >= execCost && Math.random() < 0.72) { executeShootTarget(ai.seatIndex, lowestEnemy.seatIndex); return; }
-        if (tension >= 3 && canSpin) { executeSpinPass(ai.seatIndex, lowestEnemy.seatIndex); return; }
+        if (tension >= 3 && canSpin) { executeSpinPass(ai.seatIndex); return; }
         executePullSelf(ai.seatIndex);
       } else {
         if (tension >= 2 && ai.chips >= execCost) { executeShootTarget(ai.seatIndex, richestEnemy.seatIndex); return; }
-        if (tension >= 2 && canSpin && Math.random() < 0.5) { executeSpinPass(ai.seatIndex, lowestEnemy.seatIndex); return; }
+        if (tension >= 2 && canSpin && Math.random() < 0.5) { executeSpinPass(ai.seatIndex); return; }
         executePullSelf(ai.seatIndex);
       }
     };
@@ -4878,8 +4889,7 @@
       return;
     }
     if (msg.type === 'ACTION_SPIN_PASS') {
-      const t = state.players[msg.targetIdx];
-      if (!actor.forcedSelf && t && !t.dead && msg.targetIdx !== seatIdx) executeSpinPass(seatIdx, msg.targetIdx);
+      if (!actor.forcedSelf && !actor.cursed) executeSpinPass(seatIdx);
       return;
     }
     if (isCardSealed(actor)) return;
@@ -5371,7 +5381,7 @@
     document.getElementById('stage').classList.remove('invert-flash');
     clearTimers(); hideConfirmMenu(); closeGreedPicker(); closeGhostPicker(); closeExitModal(); closeCodexModal(); clearTargetLocks(); dragLayer.innerHTML = '';
     teardownP2p();
-    state.gameOver = true; state.busy = false; state.lockedTarget = null; state.overflowMode = false; state.tutorialMode = false; state.tutorialStep = 0; document.getElementById('tutorial-guide')?.classList.remove('show'); state.hasPeekedBlank = false;
+    state.dealingRound = false; state.gameOver = true; state.busy = false; state.lockedTarget = null; state.overflowMode = false; state.tutorialMode = false; state.tutorialStep = 0; document.getElementById('tutorial-guide')?.classList.remove('show'); state.hasPeekedBlank = false;
     document.getElementById('game-screen').classList.remove('overflow-mode'); document.getElementById('overflow-banner').classList.remove('show'); document.getElementById('table-cast-circle').classList.remove('show', 'hot', 'shred');
     document.getElementById('curse-edge-glow').classList.remove('active');
     document.getElementById('char-select-screen').classList.remove('show');
