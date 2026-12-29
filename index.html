@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>CRIMSON SALON</title>
-<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
 <style>
   :root {
     --bg-void: #070204;
@@ -2948,49 +2948,34 @@
     }, 430);
   }
 
-  // ================= P2P NETWORK & SEAT-RELATIVE PERSPECTIVE =================
-  const PEER_PREFIX = 'crimson-salon-';
-  const PEER_CONFIG = {
-    debug: 0,
-    config: {
-      iceServers: [
-        { urls: 'stun:stun.l.google.com:19302' },
-        { urls: 'stun:stun1.l.google.com:19302' },
-        { urls: 'stun:stun2.l.google.com:19302' },
-        { urls: 'stun:global.stun.twilio.com:3478' },
-        {
-          urls: 'turn:openrelay.metered.ca:80',
-          username: 'openrelayproject',
-          credential: 'openrelayproject'
-        },
-        {
-          urls: 'turn:openrelay.metered.ca:443',
-          username: 'openrelayproject',
-          credential: 'openrelayproject'
-        },
-        {
-          urls: 'turns:openrelay.metered.ca:443?transport=tcp',
-          username: 'openrelayproject',
-          credential: 'openrelayproject'
-        }
-      ]
-    }
-  };
+  // ================= MQTT-OVER-WSS DUAL-BROKER NETWORK & SEAT-RELATIVE PERSPECTIVE =================
+  const MQTT_TOPIC_PREFIX = 'crimson-salon/room-';
+  const MQTT_BROKERS = [
+    { name: 'EMQX', url: 'wss://broker.emqx.io:8084/mqtt' },
+    { name: 'HiveMQ', url: 'wss://broker.hivemq.com:8884/mqtt' }
+  ];
   const net = {
     mode: 'offline', // 'offline' | 'host' | 'client'
     mySeat: 0,
-    peer: null,
+    mqttClient: null,
+    brokerIdx: 0,
+    brokerReady: false,
     roomCode: '',
-    hostConn: null,
     conns: {},
+    peerLastSeen: {},
+    hostLastSeen: 0,
     lobbyMaxHp: 4,
     lobbySlots: [],
     seatPeers: [],
     pendingGhostResolve: null,
     myPeerId: '',
     heartbeatTimer: null,
-    connectTimer: null
+    connectTimer: null,
+    failoverTimer: null,
+    retryHelloTimer: null,
+    sessionSeq: 0
   };
+  function mqttBaseTopic(code) { return `${MQTT_TOPIC_PREFIX}${code}`; }
   function myPlayer() { return state.players[net.mySeat] || state.players[0]; }
   function isAuthoritative() { return net.mode !== 'client'; }
   function toViewSlot(seatIdx) {
@@ -3001,18 +2986,21 @@
     const n = state.players.length || 1;
     return (viewSlot + net.mySeat) % n;
   }
+  function mqttPublishJson(topic, obj) {
+    if (!net.mqttClient || !net.mqttClient.connected || !net.roomCode) return;
+    try { net.mqttClient.publish(topic, JSON.stringify(obj), { qos: 0 }); } catch (_) {}
+  }
   function sendToHost(msg) {
-    if (net.mode === 'client' && net.hostConn && net.hostConn.open) {
-      try { net.hostConn.send(msg); } catch (_) {}
-    }
+    if (net.mode !== 'client' || !net.roomCode || !net.myPeerId) return;
+    mqttPublishJson(`${mqttBaseTopic(net.roomCode)}/action`, Object.assign({}, msg, { from: net.myPeerId }));
   }
   function sendToPeer(peerId, msg) {
-    const c = net.conns[peerId];
-    if (c && c.open) { try { c.send(msg); } catch (_) {} }
+    if (net.mode !== 'host' || !net.roomCode || !peerId) return;
+    mqttPublishJson(`${mqttBaseTopic(net.roomCode)}/peer/${peerId}`, msg);
   }
   function broadcastAll(msg) {
-    if (net.mode !== 'host') return;
-    Object.values(net.conns).forEach(c => { if (c && c.open) { try { c.send(msg); } catch (_) {} } });
+    if (net.mode !== 'host' || !net.roomCode) return;
+    mqttPublishJson(`${mqttBaseTopic(net.roomCode)}/state`, msg);
   }
   const NICK_KEY = 'crimson_salon_nick';
   function sanitizeNick(raw) {
@@ -5263,12 +5251,28 @@
   }
 
   function teardownP2p() {
+    net.sessionSeq++;
     if (net.heartbeatTimer) { clearInterval(net.heartbeatTimer); net.heartbeatTimer = null; }
     if (net.connectTimer) { clearTimeout(net.connectTimer); net.connectTimer = null; }
-    if (net.hostConn) { try { net.hostConn.close(); } catch (_) {} net.hostConn = null; }
-    Object.values(net.conns).forEach(c => { try { c.close(); } catch (_) {} });
+    if (net.failoverTimer) { clearTimeout(net.failoverTimer); net.failoverTimer = null; }
+    if (net.retryHelloTimer) { clearTimeout(net.retryHelloTimer); net.retryHelloTimer = null; }
+    if (net.mqttClient) {
+      try {
+        if (net.mqttClient.connected && net.roomCode) {
+          if (net.mode === 'host') {
+            net.mqttClient.publish(`${mqttBaseTopic(net.roomCode)}/state`, JSON.stringify({ type: 'HOST_CLOSED' }), { qos: 0 });
+          } else if (net.mode === 'client' && net.myPeerId) {
+            net.mqttClient.publish(`${mqttBaseTopic(net.roomCode)}/action`, JSON.stringify({ type: 'LEAVE', from: net.myPeerId }), { qos: 0 });
+          }
+        }
+        net.mqttClient.end(true);
+      } catch (_) {}
+      net.mqttClient = null;
+    }
     net.conns = {};
-    if (net.peer) { try { net.peer.destroy(); } catch (_) {} net.peer = null; }
+    net.peerLastSeen = {};
+    net.hostLastSeen = 0;
+    net.brokerReady = false;
     net.mode = 'offline'; net.mySeat = 0; net.roomCode = ''; net.seatPeers = [];
     net.pendingGhostResolve = null; net.myPeerId = '';
     const connectBtn = document.getElementById('btn-p2p-connect');
@@ -5294,7 +5298,8 @@
   }
 
   function renderP2pRoom() {
-    document.getElementById('p2p-room-code').textContent = net.roomCode || '----';
+    const showCode = (net.mode === 'host' ? net.brokerReady : true) && net.roomCode;
+    document.getElementById('p2p-room-code').textContent = showCode ? net.roomCode : '----';
     document.getElementById('p2p-hp-val').textContent = `${net.lobbyMaxHp} HP`;
     const isHost = net.mode === 'host';
     document.getElementById('btn-p2p-hp-dec').style.display = isHost ? '' : 'none';
@@ -5365,10 +5370,17 @@
   }
 
   function handleHostActionFromClient(peerId, msg) {
-    if (net.mode !== 'host' || !msg) return;
+    if (net.mode !== 'host' || !msg || !peerId) return;
+    net.peerLastSeen[peerId] = Date.now();
     if (msg.type === 'PONG') return;
-    if (msg.type === 'PLAYER_LEAVE') { handleHostPeerDisconnect(peerId); return; }
-    if (msg.type === 'HELLO') {
+    if (msg.type === 'PLAYER_LEAVE' || msg.type === 'LEAVE') { handleHostPeerDisconnect(peerId); return; }
+    if (msg.type === 'HELLO' || msg.type === 'JOIN') {
+      net.conns[peerId] = true;
+      const existing = net.lobbySlots.find(s => s.peerId === peerId);
+      if (existing) {
+        broadcastLobbyState();
+        return;
+      }
       let slot = net.lobbySlots.find(s => s.type === 'ai') || net.lobbySlots.find(s => s.type === 'closed');
       if (!slot || document.getElementById('game-screen').classList.contains('active')) {
         sendToPeer(peerId, { type: 'REJECT', reason: '包廂已滿或對局已開始' });
@@ -5531,6 +5543,11 @@
 
   function handleClientMessage(msg) {
     if (!msg) return;
+    net.hostLastSeen = Date.now();
+    if (msg.type === 'HOST_CLOSED') {
+      if (net.mode === 'client') { showToastLocal('房主已關閉包廂 · 返回主畫面'); returnToTitle(); }
+      return;
+    }
     if (msg.type === 'PING') { sendToHost({ type: 'PONG', ts: msg.ts }); return; }
     if (msg.type === 'REJECT') {
       showToastLocal(msg.reason || '無法加入包廂');
@@ -5587,21 +5604,18 @@
     }
   }
 
-  function describePeerError(err, code) {
-    const t = err && err.type ? err.type : '';
-    if (t === 'peer-unavailable') return `找不到包廂 ${code}（請確認房號或房主未關閉視窗）`;
-    if (t === 'network' || t === 'server-error' || t === 'socket-error' || t === 'socket-closed' || t === 'webrtc' || t === 'browser-incompatible') {
-      return '網路防火牆阻擋或預覽沙盒限制，請改用獨立瀏覽器開啟';
-    }
-    return `連線失敗${t ? `（${t}）` : ''}：請確認房主未切背景或改用獨立瀏覽器開啟`;
+  function makeMqttPeerId(role) {
+    return `cs-${role}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
   }
 
   function startHostRoom() {
-    if (typeof Peer === 'undefined') { showToastLocal('PeerJS 離線無法載入，請確認網路連線'); return; }
+    if (typeof mqtt === 'undefined') { showToastLocal('MQTT 連線引擎無法載入，請確認網路連線'); return; }
     teardownP2p();
+    const mySeq = net.sessionSeq;
     net.mode = 'host';
+    net.brokerReady = false;
     net.roomCode = String(Math.floor(1000 + Math.random() * 9000));
-    const hostPeerId = (PEER_PREFIX + net.roomCode).toLowerCase();
+    net.myPeerId = makeMqttPeerId('host');
     net.lobbyMaxHp = 4;
     net.lobbySlots = [
       { type: 'human', peerId: 'HOST', charId: 'cecilia', isHost: true, nick: getMyNick() },
@@ -5612,47 +5626,97 @@
     acquireWakeLock();
     showP2pView('room');
     renderP2pRoom();
-    document.getElementById('p2p-room-status').textContent = '建立連線中…';
+    const stEl = document.getElementById('p2p-room-status');
+    if (stEl) stEl.textContent = '建立加密通道中…';
 
-    const peer = new Peer(hostPeerId, PEER_CONFIG);
-    net.peer = peer;
-    peer.on('open', (id) => {
-      if (net.peer !== peer) return;
-      net.myPeerId = id;
-      renderP2pRoom();
-      showToastLocal(`包廂已建立 · 房號 ${net.roomCode}`);
-      if (net.heartbeatTimer) clearInterval(net.heartbeatTimer);
-      net.heartbeatTimer = setInterval(() => {
-        if (net.mode === 'host') broadcastAll({ type: 'PING', ts: Date.now() });
-      }, 5000);
-    });
-    peer.on('connection', (conn) => {
-      const registerConn = () => { net.conns[conn.peer] = conn; };
-      if (conn.open) registerConn();
-      conn.on('open', registerConn);
-      conn.on('data', (data) => {
-        if (!net.conns[conn.peer]) net.conns[conn.peer] = conn;
-        handleHostActionFromClient(conn.peer, data);
+    const connectBroker = (bIdx) => {
+      if (net.sessionSeq !== mySeq || net.mode !== 'host') return;
+      net.brokerIdx = bIdx;
+      const broker = MQTT_BROKERS[bIdx];
+      if (!broker) {
+        if (stEl) stEl.textContent = '無法連上加密通道，請檢查網路後重試';
+        showToastLocal('無法連上加密通道，請檢查網路');
+        return;
+      }
+      if (net.mqttClient) { try { net.mqttClient.end(true); } catch (_) {} net.mqttClient = null; }
+      const base = mqttBaseTopic(net.roomCode);
+      const client = mqtt.connect(broker.url, {
+        clientId: net.myPeerId + '-' + bIdx,
+        clean: true,
+        connectTimeout: 4000,
+        reconnectPeriod: 2000,
+        keepalive: 25,
+        will: {
+          topic: `${base}/state`,
+          payload: JSON.stringify({ type: 'HOST_CLOSED' }),
+          qos: 0,
+          retain: false
+        }
       });
-      conn.on('close', () => handleHostPeerDisconnect(conn.peer));
-      conn.on('error', () => handleHostPeerDisconnect(conn.peer));
-    });
-    peer.on('error', (err) => {
-      if (net.peer !== peer) return;
-      if (err && err.type === 'unavailable-id') { startHostRoom(); return; }
-      const msg = describePeerError(err, net.roomCode);
-      const st = document.getElementById('p2p-room-status');
-      if (st) st.textContent = msg;
-      showToastLocal(msg);
-    });
+      net.mqttClient = client;
+
+      if (net.failoverTimer) clearTimeout(net.failoverTimer);
+      net.failoverTimer = setTimeout(() => {
+        if (net.sessionSeq !== mySeq || net.brokerReady) return;
+        if (bIdx + 1 < MQTT_BROKERS.length) {
+          if (stEl) stEl.textContent = `切換備援節點 (${MQTT_BROKERS[bIdx + 1].name})…`;
+          connectBroker(bIdx + 1);
+        } else {
+          if (stEl) stEl.textContent = '連線逾時，請檢查網路後重試';
+          showToastLocal('建立包廂逾時，請檢查網路');
+        }
+      }, 4000);
+
+      client.on('connect', () => {
+        if (net.sessionSeq !== mySeq || net.mqttClient !== client) return;
+        if (net.failoverTimer) { clearTimeout(net.failoverTimer); net.failoverTimer = null; }
+        client.subscribe(`${base}/#`, { qos: 0 }, (err) => {
+          if (net.sessionSeq !== mySeq || net.mqttClient !== client) return;
+          if (err) {
+            if (bIdx + 1 < MQTT_BROKERS.length) connectBroker(bIdx + 1);
+            return;
+          }
+          net.brokerReady = true;
+          renderP2pRoom();
+          showToastLocal(`包廂已建立 · 房號 ${net.roomCode}（${broker.name}）`);
+          if (net.heartbeatTimer) clearInterval(net.heartbeatTimer);
+          net.heartbeatTimer = setInterval(() => {
+            if (net.mode !== 'host' || !net.mqttClient || !net.mqttClient.connected) return;
+            const now = Date.now();
+            broadcastAll({ type: 'PING', ts: now });
+            Object.keys(net.conns).forEach((pid) => {
+              const last = net.peerLastSeen[pid] || now;
+              if (now - last > 18000) handleHostPeerDisconnect(pid);
+            });
+          }, 5000);
+        });
+      });
+
+      client.on('message', (topic, payload) => {
+        if (net.sessionSeq !== mySeq || net.mqttClient !== client) return;
+        if (topic !== `${base}/action`) return;
+        try {
+          const data = JSON.parse(payload.toString());
+          if (data && data.from) handleHostActionFromClient(data.from, data);
+        } catch (_) {}
+      });
+
+      client.on('error', () => {
+        if (net.sessionSeq !== mySeq || net.brokerReady) return;
+        if (net.failoverTimer) { clearTimeout(net.failoverTimer); net.failoverTimer = null; }
+        if (bIdx + 1 < MQTT_BROKERS.length) connectBroker(bIdx + 1);
+      });
+    };
+
+    connectBroker(0);
   }
 
   function joinHostRoom(code) {
     const statusEl = document.getElementById('p2p-join-status');
     const connectBtn = document.getElementById('btn-p2p-connect');
-    if (typeof Peer === 'undefined') {
-      if (statusEl) statusEl.textContent = 'PeerJS 離線無法載入，請確認網路連線';
-      showToastLocal('PeerJS 離線無法載入，請確認網路連線');
+    if (typeof mqtt === 'undefined') {
+      if (statusEl) statusEl.textContent = 'MQTT 連線引擎無法載入，請確認網路連線';
+      showToastLocal('MQTT 連線引擎無法載入，請確認網路連線');
       return;
     }
     const clean = String(code || '').trim().replace(/\D/g, '').slice(0, 4);
@@ -5661,54 +5725,105 @@
       return;
     }
     teardownP2p();
+    const mySeq = net.sessionSeq;
     net.mode = 'client';
     net.roomCode = clean;
-    const hostPeerId = (PEER_PREFIX + clean).toLowerCase();
+    net.myPeerId = makeMqttPeerId('cli');
     if (connectBtn) connectBtn.disabled = true;
     if (statusEl) statusEl.textContent = `連線至包廂 ${clean}…`;
 
-    let connected = false;
+    let joined = false;
     const failJoin = (reason) => {
-      if (connected) return;
+      if (joined || net.sessionSeq !== mySeq) return;
       teardownP2p();
       if (connectBtn) connectBtn.disabled = false;
       if (statusEl) statusEl.textContent = reason;
     };
 
     net.connectTimer = setTimeout(() => {
-      failJoin(`連線逾時（10 秒無回應）：找不到包廂 ${clean}、房主已切背景，或預覽沙盒限制，請用獨立瀏覽器開啟`);
-    }, 10000);
+      failJoin('找不到該包廂或房主已離線');
+    }, 8000);
 
-    const peer = new Peer(PEER_CONFIG);
-    net.peer = peer;
-    peer.on('open', (id) => {
-      if (net.peer !== peer) return;
-      net.myPeerId = id;
-      const conn = peer.connect(hostPeerId, { reliable: true, serialization: 'json' });
-      net.hostConn = conn;
-      conn.on('open', () => {
-        if (net.peer !== peer) return;
-        connected = true;
-        if (net.connectTimer) { clearTimeout(net.connectTimer); net.connectTimer = null; }
-        if (connectBtn) connectBtn.disabled = false;
-        conn.send({ type: 'HELLO', nick: getMyNick() });
-      });
-      conn.on('data', (data) => handleClientMessage(data));
-      conn.on('close', () => {
-        if (!connected) {
-          failJoin(`無法連線至包廂 ${clean}（房主已關閉視窗或網路阻擋）`);
-          return;
+    const connectClientBroker = (bIdx) => {
+      if (net.sessionSeq !== mySeq || joined || net.mode !== 'client') return;
+      net.brokerIdx = bIdx;
+      const broker = MQTT_BROKERS[bIdx];
+      if (!broker) { failJoin('找不到該包廂或房主已離線'); return; }
+      if (net.mqttClient) { try { net.mqttClient.end(true); } catch (_) {} net.mqttClient = null; }
+      const base = mqttBaseTopic(clean);
+      const client = mqtt.connect(broker.url, {
+        clientId: net.myPeerId + '-' + bIdx,
+        clean: true,
+        connectTimeout: 4000,
+        reconnectPeriod: 2000,
+        keepalive: 25,
+        will: {
+          topic: `${base}/action`,
+          payload: JSON.stringify({ type: 'LEAVE', from: net.myPeerId }),
+          qos: 0,
+          retain: false
         }
-        if (net.mode === 'client') { showToastLocal('房主已斷線 · 返回主畫面'); returnToTitle(); }
       });
-      conn.on('error', (err) => {
-        failJoin(describePeerError(err, clean));
+      net.mqttClient = client;
+
+      if (net.failoverTimer) clearTimeout(net.failoverTimer);
+      net.failoverTimer = setTimeout(() => {
+        if (net.sessionSeq !== mySeq || joined) return;
+        if (bIdx + 1 < MQTT_BROKERS.length) {
+          if (statusEl) statusEl.textContent = `搜尋備援節點 (${MQTT_BROKERS[bIdx + 1].name})…`;
+          connectClientBroker(bIdx + 1);
+        }
+      }, 4000);
+
+      client.on('connect', () => {
+        if (net.sessionSeq !== mySeq || net.mqttClient !== client) return;
+        client.subscribe([`${base}/state`, `${base}/peer/${net.myPeerId}`], { qos: 0 }, (err) => {
+          if (err || net.sessionSeq !== mySeq || net.mqttClient !== client) return;
+          sendToHost({ type: 'HELLO', nick: getMyNick() });
+          if (net.retryHelloTimer) clearTimeout(net.retryHelloTimer);
+          net.retryHelloTimer = setTimeout(() => {
+            if (net.sessionSeq === mySeq && !joined && net.mqttClient === client && client.connected) {
+              sendToHost({ type: 'HELLO', nick: getMyNick() });
+            }
+          }, 1400);
+        });
       });
-    });
-    peer.on('error', (err) => {
-      if (net.peer !== peer) return;
-      failJoin(describePeerError(err, clean));
-    });
+
+      client.on('message', (topic, payload) => {
+        if (net.sessionSeq !== mySeq || net.mqttClient !== client) return;
+        if (topic !== `${base}/state` && topic !== `${base}/peer/${net.myPeerId}`) return;
+        let data = null;
+        try { data = JSON.parse(payload.toString()); } catch (_) { return; }
+        if (!data) return;
+        if (!joined && (data.type === 'LOBBY_STATE' || data.type === 'REJECT')) {
+          joined = true;
+          if (net.connectTimer) { clearTimeout(net.connectTimer); net.connectTimer = null; }
+          if (net.failoverTimer) { clearTimeout(net.failoverTimer); net.failoverTimer = null; }
+          if (net.retryHelloTimer) { clearTimeout(net.retryHelloTimer); net.retryHelloTimer = null; }
+          if (connectBtn) connectBtn.disabled = false;
+          net.hostLastSeen = Date.now();
+          if (data.type === 'LOBBY_STATE') {
+            if (net.heartbeatTimer) clearInterval(net.heartbeatTimer);
+            net.heartbeatTimer = setInterval(() => {
+              if (net.mode !== 'client') return;
+              if (net.hostLastSeen && Date.now() - net.hostLastSeen > 22000) {
+                showToastLocal('房主連線逾時 · 返回主畫面');
+                returnToTitle();
+              }
+            }, 5000);
+          }
+        }
+        handleClientMessage(data);
+      });
+
+      client.on('error', () => {
+        if (net.sessionSeq !== mySeq || joined) return;
+        if (net.failoverTimer) { clearTimeout(net.failoverTimer); net.failoverTimer = null; }
+        if (bIdx + 1 < MQTT_BROKERS.length) connectClientBroker(bIdx + 1);
+      });
+    };
+
+    connectClientBroker(0);
   }
 
   function launchP2pMatchFromHost() {
@@ -5746,7 +5861,11 @@
     showTitleStep(1);
   });
   bindInstantBtn(document.getElementById('btn-p2p-copy'), () => {
-    if (net.roomCode && navigator.clipboard && navigator.clipboard.writeText) {
+    if ((net.mode === 'host' && !net.brokerReady) || !net.roomCode) {
+      showToastLocal('連線建立中，請稍候…');
+      return;
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(net.roomCode).catch(() => {});
     }
     showToastLocal(`已複製房號 ${net.roomCode}`);
